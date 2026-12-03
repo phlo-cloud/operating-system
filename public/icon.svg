@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="44%" cy="34%" r="76%">
+      <stop offset="0%" stop-color="#111a16" />
+      <stop offset="56%" stop-color="#060908" />
+      <stop offset="100%" stop-color="#030404" />
+    </radialGradient>
+    <linearGradient id="trunk" x1="256" y1="768" x2="736" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9EB5A8" stop-opacity="0.72" />
+      <stop offset="55%" stop-color="#DCE8E1" stop-opacity="0.96" />
+      <stop offset="100%" stop-color="#F2F8F4" />
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#EAF4EE" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#9EB5A8" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="224" fill="url(#bg)" />
+  <rect x="12" y="12" width="1000" height="1000" rx="212" stroke="#D2E0D8" stroke-opacity="0.14" stroke-width="12" />
+  <circle cx="544" cy="464" r="240" fill="url(#glow)" />
+  <!-- Organic phloem vascular vein emblem -->
+  <path d="M256 768C384 640 496 496 736 256" stroke="url(#trunk)" stroke-width="28" stroke-linecap="round" />
+  <path d="M432 592C368 480 352 384 368 288" stroke="#A6B8AE" stroke-width="20" stroke-linecap="round" stroke-opacity="0.72" />
+  <path d="M544 464C640 480 720 464 800 416" stroke="#A6B8AE" stroke-width="20" stroke-linecap="round" stroke-opacity="0.72" />
+  <path d="M352 672C464 688 560 672 672 608" stroke="#8A9E93" stroke-width="16" stroke-linecap="round" stroke-opacity="0.54" />
+  <circle cx="544" cy="464" r="36" fill="#EEF5F1" />
+  <circle cx="432" cy="592" r="28" fill="#C8D8CF" fill-opacity="0.9" />
+  <circle cx="736" cy="256" r="28" fill="#F2F8F4" />
+</svg>
