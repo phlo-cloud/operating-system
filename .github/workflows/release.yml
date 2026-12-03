@@ -104,9 +104,10 @@ jobs:
             "platforms;android-${ANDROID_COMPILE_SDK}" \
             "build-tools;${ANDROID_BUILD_TOOLS}" \
             "ndk;${ANDROID_NDK_VERSION}"
+          echo "NDK_HOME=${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
 
       - name: Setup Gradle cache
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
 
       - name: Setup Rust toolchain with Android target
         uses: dtolnay/rust-toolchain@stable
@@ -120,8 +121,6 @@ jobs:
           workspaces: src-tauri -> target
 
       - name: Run strict Rust checks (clippy host + Android & unit tests)
-        env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK_VERSION }}
         run: |
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
           cargo test --manifest-path src-tauri/Cargo.toml
@@ -141,7 +140,6 @@ jobs:
 
       - name: Build signed Android release APK (arm64-v8a)
         env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK_VERSION }}
           PHLO_VERSION_NAME: ${{ steps.version.outputs.version_name }}
           PHLO_VERSION_CODE: ${{ steps.version.outputs.version_code }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
