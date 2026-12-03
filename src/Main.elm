@@ -61,7 +61,6 @@ type alias Model =
     , tokenInput : String
     , overlay : Overlay
     , activeDownloads : Dict String DownloadProgress
-    , expandedNotes : Set String
     , expandedMenus : Set String
     , isCheckingUpdates : Bool
     , isAddingRepo : Bool
@@ -91,7 +90,6 @@ type Msg
     | ClearTokenClicked
     | LaunchAppClicked String
     | InstallOrUpdateRepoClicked String
-    | ToggleNotesClicked String
     | ToggleMenuClicked String
     | RemoveRepoClicked String
     | OpenAppInfoClicked String
@@ -136,7 +134,6 @@ init flags =
             , tokenInput = ""
             , overlay = NoOverlay
             , activeDownloads = Dict.empty
-            , expandedNotes = Set.empty
             , expandedMenus = Set.empty
             , isCheckingUpdates = True
             , isAddingRepo = False
@@ -318,9 +315,6 @@ update msg model =
               }
             , Ports.installOrUpdateRepoApp reqId repo
             )
-
-        ToggleNotesClicked repoKey ->
-            ( { model | expandedNotes = toggleSetMember repoKey model.expandedNotes }, Cmd.none )
 
         ToggleMenuClicked repoKey ->
             ( { model | expandedMenus = toggleSetMember repoKey model.expandedMenus }, Cmd.none )
@@ -551,7 +545,6 @@ view model =
             , repoInput = model.repoInput
             , repoInputTouched = model.repoInputTouched
             , activeDownloads = model.activeDownloads
-            , expandedNotes = model.expandedNotes
             , expandedMenus = model.expandedMenus
             , isCheckingUpdates = model.isCheckingUpdates
             , isAddingRepo = model.isAddingRepo
@@ -569,7 +562,6 @@ view model =
             , onOpenDeviceDrawer = OpenDeviceDrawer
             , onLaunchApp = LaunchAppClicked
             , onInstallOrUpdateRepo = InstallOrUpdateRepoClicked
-            , onToggleNotes = ToggleNotesClicked
             , onToggleMenu = ToggleMenuClicked
             , onRemoveRepo = RemoveRepoClicked
             , onOpenAppInfo = OpenAppInfoClicked

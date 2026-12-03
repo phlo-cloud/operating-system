@@ -26,7 +26,6 @@ type alias Config msg =
     , repoInput : String
     , repoInputTouched : Bool
     , activeDownloads : Dict String DownloadProgress
-    , expandedNotes : Set String
     , expandedMenus : Set String
     , isCheckingUpdates : Bool
     , isAddingRepo : Bool
@@ -44,7 +43,6 @@ type alias Config msg =
     , onOpenDeviceDrawer : msg
     , onLaunchApp : String -> msg
     , onInstallOrUpdateRepo : String -> msg
-    , onToggleNotes : String -> msg
     , onToggleMenu : String -> msg
     , onRemoveRepo : String -> msg
     , onOpenAppInfo : String -> msg
@@ -310,10 +308,6 @@ viewRepoAppCard cfg app =
         isBusy =
             maybeProgress /= Nothing
 
-        notesOpen : Bool
-        notesOpen =
-            Set.member repoKey cfg.expandedNotes
-
         menuOpen : Bool
         menuOpen =
             Set.member repoKey cfg.expandedMenus
@@ -361,12 +355,7 @@ viewRepoAppCard cfg app =
 
             Nothing ->
                 text ""
-        , if notesOpen then
-            viewReleaseNotes app
-
-          else
-            text ""
-        , viewCardActions cfg app isBusy notesOpen
+        , viewCardActions cfg app isBusy
         , if menuOpen then
             viewCardMenu cfg app
 
@@ -501,33 +490,9 @@ viewDownloadProgress progress =
         ]
 
 
-viewReleaseNotes : RepoApp -> Html msg
-viewReleaseNotes app =
-    case app.latestRelease of
-        Just release ->
-            let
-                bodyText : String
-                bodyText =
-                    if String.isEmpty (String.trim release.body) then
-                        "No release notes provided for " ++ release.tagName ++ "."
-
-                    else
-                        release.body
-            in
-            div [ Attr.class "release-notes" ]
-                [ text (release.name ++ " (" ++ release.apkAsset.name ++ " · " ++ RepoApp.formatBytes release.apkAsset.size ++ ")\n\n" ++ bodyText) ]
-
-        Nothing ->
-            text ""
-
-
-viewCardActions : Config msg -> RepoApp -> Bool -> Bool -> Html msg
-viewCardActions cfg app isBusy notesOpen =
+viewCardActions : Config msg -> RepoApp -> Bool -> Html msg
+viewCardActions cfg app isBusy =
     let
-        hasNotes : Bool
-        hasNotes =
-            app.latestRelease /= Nothing
-
         primaryAction : Html msg
         primaryAction =
             case ( app.isInstalled, app.packageName ) of
@@ -553,47 +518,17 @@ viewCardActions cfg app isBusy notesOpen =
                         , Events.onClick (cfg.onInstallOrUpdateRepo app.repo)
                         ]
                         [ Icons.download 14
-                        , text
-                            (if app.status == AwaitingConfirmation then
-                                "Install Again"
-
-                             else
-                                "Install Latest APK"
-                            )
+                        , text "Install Latest APK"
                         ]
     in
     div [ Attr.class "repo-card-actions" ]
-        [ primaryAction
-        , if hasNotes then
-            button
-                [ Attr.class "btn btn-sm btn-secondary"
-                , Attr.type_ "button"
-                , Events.onClick (cfg.onToggleNotes (String.toLower app.repo))
-                ]
-                [ text
-                    (if notesOpen then
-                        "Hide Notes"
-
-                     else
-                        "Release Notes"
-                    )
-                ]
-
-          else
-            text ""
-        ]
+        [ primaryAction ]
 
 
 viewCardMenu : Config msg -> RepoApp -> Html msg
 viewCardMenu cfg app =
     div [ Attr.class "repo-card-actions" ]
-        [ button
-            [ Attr.class "btn btn-sm btn-secondary"
-            , Attr.type_ "button"
-            , Events.onClick (cfg.onInstallOrUpdateRepo app.repo)
-            ]
-            [ text "Reinstall APK" ]
-        , case app.packageName of
+        [ case app.packageName of
             Just pkg ->
                 button
                     [ Attr.class "btn btn-sm btn-secondary"
