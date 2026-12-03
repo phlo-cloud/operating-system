@@ -1,0 +1,195 @@
+name: Release Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  ANDROID_COMPILE_SDK: "36"
+  ANDROID_BUILD_TOOLS: "36.0.0"
+  ANDROID_NDK_VERSION: "28.0.12674087"
+
+jobs:
+  release-android:
+    name: Build & Release Signed Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify Android signing secrets are configured
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=()
+          [ -z "${ANDROID_KEYSTORE_BASE64}" ] && missing+=("ANDROID_KEYSTORE_BASE64")
+          [ -z "${ANDROID_KEYSTORE_PASSWORD}" ] && missing+=("ANDROID_KEYSTORE_PASSWORD")
+          [ -z "${ANDROID_KEY_ALIAS}" ] && missing+=("ANDROID_KEY_ALIAS")
+          [ -z "${ANDROID_KEY_PASSWORD}" ] && missing+=("ANDROID_KEY_PASSWORD")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing required GitHub Actions secrets: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute datetime version (UTC down to the minute)
+        id: version
+        run: |
+          base_version="$(date -u +'%Y.%m.%d-%H%M')"
+          version_code="$(( $(date -u +%s) / 60 ))"
+          tag="v${base_version}"
+
+          if git rev-parse "refs/tags/${tag}" >/dev/null 2>&1; then
+            base_version="${base_version}.${GITHUB_RUN_NUMBER}"
+            tag="v${base_version}"
+          fi
+
+          echo "version_name=${base_version}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${version_code}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "Release version: ${base_version} (tag=${tag}, versionCode=${version_code})"
+
+      - name: Install Linux Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            pkg-config
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Cache Elm packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.elm
+          key: elm-${{ runner.os }}-${{ hashFiles('elm.json', 'review/elm.json') }}
+          restore-keys: |
+            elm-${{ runner.os }}-
+
+      - name: Run strict Elm checks (optimize, elm-review, elm-test)
+        run: bun run check:elm
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Android SDK, Build Tools & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform, build-tools, and NDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager \
+            "platforms;android-${ANDROID_COMPILE_SDK}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}" \
+            "ndk;${ANDROID_NDK_VERSION}"
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Setup Rust toolchain with Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: aarch64-linux-android
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Run strict Rust checks (clippy host + Android & unit tests)
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK_VERSION }}
+        run: |
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path src-tauri/Cargo.toml
+          TOOLCHAIN="${NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="${TOOLCHAIN}/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="${TOOLCHAIN}/llvm-ar"
+          cargo clippy --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android --lib -- -D warnings
+
+      - name: Decode Android release keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          keystore_path="${RUNNER_TEMP}/phlo-release.jks"
+          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${keystore_path}"
+          chmod 600 "${keystore_path}"
+          echo "ANDROID_KEYSTORE_PATH=${keystore_path}" >> "$GITHUB_ENV"
+
+      - name: Build signed Android release APK (arm64-v8a)
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK_VERSION }}
+          PHLO_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          PHLO_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bun run tauri android build --apk --target aarch64
+
+      - name: Verify APK signature and prepare release artifacts
+        id: artifacts
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          apk_source="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*release*.apk' ! -name '*unsigned*' | head -n 1)"
+          if [ -z "${apk_source}" ] || [ ! -f "${apk_source}" ]; then
+            echo "::error::Signed release APK not found under src-tauri/gen/android/app/build/outputs/apk"
+            find src-tauri/gen/android/app/build/outputs/apk -type f || true
+            exit 1
+          fi
+
+          "${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/apksigner" verify --verbose "${apk_source}"
+
+          out_dir="${RUNNER_TEMP}/release-artifacts"
+          mkdir -p "${out_dir}"
+          apk_name="phlo-os-${VERSION_NAME}-arm64-v8a.apk"
+          cp "${apk_source}" "${out_dir}/${apk_name}"
+          (cd "${out_dir}" && sha256sum "${apk_name}" > "${apk_name}.sha256")
+
+          echo "apk_path=${out_dir}/${apk_name}" >> "$GITHUB_OUTPUT"
+          echo "sha_path=${out_dir}/${apk_name}.sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up decoded keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/phlo-release.jks"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          APK_PATH: ${{ steps.artifacts.outputs.apk_path }}
+          SHA_PATH: ${{ steps.artifacts.outputs.sha_path }}
+        run: |
+          gh release create "${TAG}" \
+            "${APK_PATH}" \
+            "${SHA_PATH}" \
+            --title "Phlo OS ${VERSION_NAME}" \
+            --generate-notes \
+            --notes "Signed Android APK build for \`arm64-v8a\` (\`versionName: ${VERSION_NAME}\`, \`versionCode: ${VERSION_CODE}\`)."

@@ -1,0 +1,1 @@
+-keep class cloud.phlo.launcher.** { *; }

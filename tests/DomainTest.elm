@@ -1,0 +1,78 @@
+module DomainTest exposing (suite)
+
+import Domain.DeviceApp as DeviceApp
+import Domain.RepoApp as RepoApp
+import Domain.RepoSlug as RepoSlug
+import Expect
+import Test exposing (Test, describe, test)
+
+
+suite : Test
+suite =
+    describe "Phlo OS Domain"
+        [ describe "RepoSlug.parse"
+            [ test "accepts standard org/repo" <|
+                \_ ->
+                    RepoSlug.parse "madsbuch/learn-polish"
+                        |> Result.map RepoSlug.toString
+                        |> Expect.equal (Ok "madsbuch/learn-polish")
+            , test "normalizes full GitHub URL and strips .git" <|
+                \_ ->
+                    RepoSlug.parse "  https://github.com/MadsBuch/Learn-Polish.git/ "
+                        |> Result.map RepoSlug.canonicalId
+                        |> Expect.equal (Ok "madsbuch/learn-polish")
+            , test "rejects empty or malformed input" <|
+                \_ ->
+                    [ "", "only-one", "a/b/c", "../evil", "-bad/repo", "owner/repo?x=1" ]
+                        |> List.map RepoSlug.parse
+                        |> List.all isErr
+                        |> Expect.equal True
+            ]
+        , describe "RepoApp helpers"
+            [ test "formats bytes cleanly" <|
+                \_ ->
+                    ( RepoApp.formatBytes 512
+                    , RepoApp.formatBytes 20480
+                    , RepoApp.formatBytes 5242880
+                    )
+                        |> Expect.equal ( "512 B", "20 KB", "5.0 MB" )
+            , test "computes download percent" <|
+                \_ ->
+                    RepoApp.progressPercent
+                        { repo = "madsbuch/learn-polish"
+                        , stage = RepoApp.Downloading
+                        , downloadedBytes = 250
+                        , totalBytes = 1000
+                        }
+                        |> Expect.equal (Just 25)
+            ]
+        , describe "DeviceApp.matchesQuery"
+            [ test "matches label and package name case-insensitively" <|
+                \_ ->
+                    let
+                        sample : DeviceApp.DeviceApp
+                        sample =
+                            { packageName = "org.mozilla.firefox"
+                            , label = "Firefox"
+                            , versionName = Just "130.0"
+                            , versionCode = 130
+                            , iconDataUrl = Nothing
+                            }
+                    in
+                    ( DeviceApp.matchesQuery "fire" sample
+                    , DeviceApp.matchesQuery "MOZILLA" sample
+                    , DeviceApp.matchesQuery "chrome" sample
+                    )
+                        |> Expect.equal ( True, True, False )
+            ]
+        ]
+
+
+isErr : Result e a -> Bool
+isErr res =
+    case res of
+        Ok _ ->
+            False
+
+        Err _ ->
+            True

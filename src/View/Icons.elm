@@ -1,0 +1,116 @@
+module View.Icons exposing
+    ( arrowUpCircle
+    , checkCircle
+    , close
+    , download
+    , grid
+    , home
+    , refresh
+    , search
+    , settings
+    , trash
+    )
+
+import Html exposing (Html)
+import Svg
+import Svg.Attributes as SvgAttr
+
+
+iconBase : Int -> List (Svg.Svg msg) -> Html msg
+iconBase size children =
+    Svg.svg
+        [ SvgAttr.width (String.fromInt size)
+        , SvgAttr.height (String.fromInt size)
+        , SvgAttr.viewBox "0 0 24 24"
+        , SvgAttr.fill "none"
+        , SvgAttr.stroke "currentColor"
+        , SvgAttr.strokeWidth "2"
+        , SvgAttr.strokeLinecap "round"
+        , SvgAttr.strokeLinejoin "round"
+        ]
+        children
+
+
+refresh : Int -> Html msg
+refresh size =
+    iconBase size
+        [ Svg.path [ SvgAttr.d "M21 12a9 9 0 1 1-2.64-6.36" ] []
+        , Svg.polyline [ SvgAttr.points "21 3 21 9 15 9" ] []
+        ]
+
+
+settings : Int -> Html msg
+settings size =
+    iconBase size
+        [ Svg.circle [ SvgAttr.cx "12", SvgAttr.cy "12", SvgAttr.r "3" ] []
+        , Svg.path [ SvgAttr.d "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" ] []
+        ]
+
+
+grid : Int -> Html msg
+grid size =
+    iconBase size
+        [ Svg.rect [ SvgAttr.x "3", SvgAttr.y "3", SvgAttr.width "7", SvgAttr.height "7", SvgAttr.rx "1.5" ] []
+        , Svg.rect [ SvgAttr.x "14", SvgAttr.y "3", SvgAttr.width "7", SvgAttr.height "7", SvgAttr.rx "1.5" ] []
+        , Svg.rect [ SvgAttr.x "3", SvgAttr.y "14", SvgAttr.width "7", SvgAttr.height "7", SvgAttr.rx "1.5" ] []
+        , Svg.rect [ SvgAttr.x "14", SvgAttr.y "14", SvgAttr.width "7", SvgAttr.height "7", SvgAttr.rx "1.5" ] []
+        ]
+
+
+search : Int -> Html msg
+search size =
+    iconBase size
+        [ Svg.circle [ SvgAttr.cx "11", SvgAttr.cy "11", SvgAttr.r "7" ] []
+        , Svg.line [ SvgAttr.x1 "21", SvgAttr.y1 "21", SvgAttr.x2 "16.65", SvgAttr.y2 "16.65" ] []
+        ]
+
+
+close : Int -> Html msg
+close size =
+    iconBase size
+        [ Svg.line [ SvgAttr.x1 "18", SvgAttr.y1 "6", SvgAttr.x2 "6", SvgAttr.y2 "18" ] []
+        , Svg.line [ SvgAttr.x1 "6", SvgAttr.y1 "6", SvgAttr.x2 "18", SvgAttr.y2 "18" ] []
+        ]
+
+
+arrowUpCircle : Int -> Html msg
+arrowUpCircle size =
+    iconBase size
+        [ Svg.circle [ SvgAttr.cx "12", SvgAttr.cy "12", SvgAttr.r "10" ] []
+        , Svg.polyline [ SvgAttr.points "16 12 12 8 8 12" ] []
+        , Svg.line [ SvgAttr.x1 "12", SvgAttr.y1 "16", SvgAttr.x2 "12", SvgAttr.y2 "8" ] []
+        ]
+
+
+checkCircle : Int -> Html msg
+checkCircle size =
+    iconBase size
+        [ Svg.path [ SvgAttr.d "M22 11.08V12a10 10 0 1 1-5.93-9.14" ] []
+        , Svg.polyline [ SvgAttr.points "22 4 12 14.01 9 11.01" ] []
+        ]
+
+
+download : Int -> Html msg
+download size =
+    iconBase size
+        [ Svg.path [ SvgAttr.d "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" ] []
+        , Svg.polyline [ SvgAttr.points "7 10 12 15 17 10" ] []
+        , Svg.line [ SvgAttr.x1 "12", SvgAttr.y1 "15", SvgAttr.x2 "12", SvgAttr.y2 "3" ] []
+        ]
+
+
+home : Int -> Html msg
+home size =
+    iconBase size
+        [ Svg.path [ SvgAttr.d "M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z" ] []
+        ]
+
+
+trash : Int -> Html msg
+trash size =
+    iconBase size
+        [ Svg.polyline [ SvgAttr.points "3 6 5 6 21 6" ] []
+        , Svg.path [ SvgAttr.d "M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" ] []
+        , Svg.path [ SvgAttr.d "M10 11v6" ] []
+        , Svg.path [ SvgAttr.d "M14 11v6" ] []
+        ]

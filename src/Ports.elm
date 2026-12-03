@@ -1,0 +1,124 @@
+port module Ports exposing
+    ( addRepoApp
+    , checkAllUpdates
+    , getSnapshot
+    , installOrUpdateRepoApp
+    , launchApp
+    , onBackendMessage
+    , openAppInfo
+    , openHomeSettings
+    , openInstallPermissionSettings
+    , removeRepoApp
+    , setGithubToken
+    , uninstallApp
+    )
+
+import Codec
+import Json.Decode as Decode
+import Json.Encode as Encode
+
+
+port sendCommand : Encode.Value -> Cmd msg
+
+
+port onBackendMessage : (Decode.Value -> msg) -> Sub msg
+
+
+getSnapshot : String -> Cmd msg
+getSnapshot requestId =
+    sendCommand (Codec.encodeCommand requestId "snapshot" "get_snapshot" [])
+
+
+addRepoApp : String -> String -> Cmd msg
+addRepoApp requestId repo =
+    sendCommand
+        (Codec.encodeCommand requestId
+            "installResult"
+            "add_repo_app"
+            [ ( "repo", Encode.string repo ) ]
+        )
+
+
+installOrUpdateRepoApp : String -> String -> Cmd msg
+installOrUpdateRepoApp requestId repo =
+    sendCommand
+        (Codec.encodeCommand requestId
+            "installResult"
+            "install_or_update_repo_app"
+            [ ( "repo", Encode.string repo ) ]
+        )
+
+
+checkAllUpdates : String -> Cmd msg
+checkAllUpdates requestId =
+    sendCommand (Codec.encodeCommand requestId "snapshot" "check_all_updates" [])
+
+
+removeRepoApp : String -> String -> Cmd msg
+removeRepoApp requestId repo =
+    sendCommand
+        (Codec.encodeCommand requestId
+            "snapshot"
+            "remove_repo_app"
+            [ ( "repo", Encode.string repo ) ]
+        )
+
+
+setGithubToken : String -> Maybe String -> Cmd msg
+setGithubToken requestId maybeToken =
+    let
+        encodedToken : Encode.Value
+        encodedToken =
+            case maybeToken of
+                Just token ->
+                    Encode.string token
+
+                Nothing ->
+                    Encode.null
+    in
+    sendCommand
+        (Codec.encodeCommand requestId
+            "snapshot"
+            "set_github_token"
+            [ ( "token", encodedToken ) ]
+        )
+
+
+launchApp : String -> String -> Cmd msg
+launchApp requestId packageName =
+    sendCommand
+        (Codec.encodeCommand requestId
+            "ack"
+            "launch_app"
+            [ ( "packageName", Encode.string packageName ) ]
+        )
+
+
+openHomeSettings : String -> Cmd msg
+openHomeSettings requestId =
+    sendCommand (Codec.encodeCommand requestId "ack" "open_home_settings" [])
+
+
+openInstallPermissionSettings : String -> Cmd msg
+openInstallPermissionSettings requestId =
+    sendCommand (Codec.encodeCommand requestId "ack" "open_install_permission_settings" [])
+
+
+openAppInfo : String -> String -> Cmd msg
+openAppInfo requestId packageName =
+    sendCommand
+        (Codec.encodeCommand requestId
+            "ack"
+            "open_app_info"
+            [ ( "packageName", Encode.string packageName ) ]
+        )
+
+
+uninstallApp : String -> String -> Cmd msg
+uninstallApp requestId packageName =
+    sendCommand
+        (Codec.encodeCommand requestId
+            "ack"
+            "uninstall_app"
+            [ ( "packageName", Encode.string packageName ) ]
+        )

@@ -1,0 +1,27 @@
+# Build outputs
+/dist
+/elm-stuff
+/review/elm-stuff
+/node_modules
+/src-tauri/target
+
+# Android build artifacts
+/src-tauri/gen/android/build
+/src-tauri/gen/android/app/build
+/src-tauri/gen/android/.gradle
+/src-tauri/gen/android/local.properties
+/src-tauri/gen/android/app/src/main/jniLibs
+/src-tauri/crates/tauri-plugin-phlo-launcher/android/build
+/src-tauri/crates/tauri-plugin-phlo-launcher/android/.gradle
+/src-tauri/crates/tauri-plugin-phlo-launcher/android/.tauri
+/src-tauri/gen/schemas
+
+# Signing / local secrets
+*.keystore
+*.jks
+key.properties
+.env
+.env.*
+
+# OS
+.DS_Store

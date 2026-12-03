@@ -1,0 +1,22 @@
+{
+  "name": "phlo-os",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:ui": "bun scripts/build.mjs",
+    "dev:ui": "bun scripts/dev.mjs",
+    "elm:review": "elm-review --compiler ./node_modules/.bin/elm",
+    "elm:test": "elm-test --compiler ./node_modules/.bin/elm",
+    "check:elm": "bun run build:ui && bun run elm:review && bun run elm:test",
+    "check:rust": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path src-tauri/Cargo.toml",
+    "check": "bun run check:elm && bun run check:rust",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "latest",
+    "elm": "^0.19.1-6",
+    "elm-review": "latest",
+    "elm-test": "^0.19.1-revision12"
+  }
+}

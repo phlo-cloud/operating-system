@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-inspect-apk"
+description = "Enables the inspect_apk command without any pre-configured scope."
+commands.allow = ["inspect_apk"]
+
+[[permission]]
+identifier = "deny-inspect-apk"
+description = "Denies the inspect_apk command without any pre-configured scope."
+commands.deny = ["inspect_apk"]
