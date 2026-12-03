@@ -21,7 +21,7 @@ parse raw =
             String.trim raw
     in
     if String.isEmpty trimmed then
-        Err "Enter a repository in org/repo format (e.g. madsbuch/learn-polish)."
+        Err "Enter a repository in org/repo format (e.g. phlo-cloud/learn-french)."
 
     else
         let
@@ -49,7 +49,7 @@ parse raw =
                         )
 
             _ ->
-                Err "Use org/repo format (e.g. madsbuch/learn-polish)."
+                Err "Use org/repo format (e.g. phlo-cloud/learn-french)."
 
 
 toString : RepoSlug -> String

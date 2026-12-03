@@ -38,7 +38,7 @@ impl RepoSlug {
         if owner.is_empty() || raw_name.is_empty() || parts.next().is_some() {
             return Err(AppError::InvalidRepo {
                 input: raw.to_owned(),
-                reason: String::from("expected format 'org/repo' (e.g. madsbuch/learn-polish)"),
+                reason: String::from("expected format 'org/repo' (e.g. phlo-cloud/learn-french)"),
             });
         }
 

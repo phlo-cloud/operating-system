@@ -12,13 +12,16 @@
   const systemPrefersDark = Boolean(darkQuery && darkQuery.matches);
 
   let savedThemePreference = "system";
+  let checklistDismissed = false;
   try {
     const raw = localStorage.getItem("phlo.theme");
     if (raw === "light" || raw === "dark" || raw === "system") {
       savedThemePreference = raw;
     }
+    checklistDismissed = localStorage.getItem("phlo.checklistDismissed") === "1";
   } catch (_) {
     savedThemePreference = "system";
+    checklistDismissed = false;
   }
 
   let transitionTimer = null;
@@ -59,6 +62,7 @@
       tzOffsetMinutes,
       themePreference: savedThemePreference,
       systemPrefersDark,
+      checklistDismissed,
     },
   });
 
@@ -102,6 +106,16 @@
         return;
       }
       applyThemeToDocument(msg.preference || "system", msg.resolved, true);
+    });
+  }
+
+  if (app.ports && app.ports.saveChecklistDismissed) {
+    app.ports.saveChecklistDismissed.subscribe(function (dismissed) {
+      try {
+        localStorage.setItem("phlo.checklistDismissed", dismissed ? "1" : "0");
+      } catch (_) {
+        // Ignore storage failures in restricted contexts
+      }
     });
   }
 

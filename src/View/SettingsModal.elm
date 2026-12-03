@@ -9,6 +9,7 @@ import Html exposing (Html, button, div, form, input, span, text)
 import Html.Attributes as Attr
 import Html.Events as Events
 import View.Icons as Icons
+import View.SetupChecklist as SetupChecklist
 
 
 type alias Config msg =
@@ -40,8 +41,12 @@ view cfg =
                     ]
                     [ Icons.close 18 ]
                 ]
+            , SetupChecklist.viewSettingsSection
+                { launcherStatus = cfg.launcherStatus
+                , onOpenHomeSettings = cfg.onOpenHomeSettings
+                , onOpenInstallPermissions = cfg.onOpenInstallPermissions
+                }
             , viewAppearanceSection cfg
-            , viewAndroidLauncherSection cfg
             , viewGithubTokenSection cfg
             ]
         ]
@@ -89,60 +94,6 @@ themeOption cfg option label =
         , Events.onClick (cfg.onSelectTheme option)
         ]
         [ text label ]
-
-
-viewAndroidLauncherSection : Config msg -> Html msg
-viewAndroidLauncherSection cfg =
-    div [ Attr.class "settings-group" ]
-        [ div [ Attr.class "settings-row" ]
-            [ div []
-                [ div [ Attr.class "settings-title" ] [ text "Default Home Screen" ]
-                , div [ Attr.class "settings-desc" ]
-                    [ text
-                        (if not cfg.launcherStatus.isAndroid then
-                            "Desktop preview mode (Android Home settings available on device)."
-
-                         else if cfg.launcherStatus.isDefaultHome then
-                            "Phlo OS is your active Android Home screen."
-
-                         else
-                            "Not yet set as default Home screen."
-                        )
-                    ]
-                ]
-            , button
-                [ Attr.class "btn btn-sm btn-secondary"
-                , Attr.type_ "button"
-                , Attr.disabled (not cfg.launcherStatus.isAndroid)
-                , Events.onClick cfg.onOpenHomeSettings
-                ]
-                [ text "Home Settings" ]
-            ]
-        , div [ Attr.class "settings-row" ]
-            [ div []
-                [ div [ Attr.class "settings-title" ] [ text "APK Installation Permission" ]
-                , div [ Attr.class "settings-desc" ]
-                    [ text
-                        (if not cfg.launcherStatus.isAndroid then
-                            "Device ABI: " ++ cfg.launcherStatus.primaryAbi
-
-                         else if cfg.launcherStatus.canRequestPackageInstalls then
-                            "Allowed to install release APKs · ABI " ++ cfg.launcherStatus.primaryAbi
-
-                         else
-                            "Permission required to install GitHub release APKs."
-                        )
-                    ]
-                ]
-            , button
-                [ Attr.class "btn btn-sm btn-secondary"
-                , Attr.type_ "button"
-                , Attr.disabled (not cfg.launcherStatus.isAndroid)
-                , Events.onClick cfg.onOpenInstallPermissions
-                ]
-                [ text "Configure" ]
-            ]
-        ]
 
 
 viewGithubTokenSection : Config msg -> Html msg

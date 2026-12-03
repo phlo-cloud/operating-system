@@ -26,6 +26,7 @@ type alias Flags =
     , tzOffsetMinutes : Int
     , themePreference : String
     , systemPrefersDark : Bool
+    , checklistDismissed : Bool
     }
 
 
@@ -66,6 +67,7 @@ type alias Model =
     , isAddingRepo : Bool
     , themePreference : ThemePreference
     , systemPrefersDark : Bool
+    , checklistDismissed : Bool
     , toast : Maybe Toast
     , nextReqId : Int
     }
@@ -96,6 +98,7 @@ type Msg
     | UninstallAppClicked String
     | ToggleThemeClicked
     | SelectThemePreference ThemePreference
+    | DismissSetupChecklist
     | DismissToast
 
 
@@ -139,6 +142,7 @@ init flags =
             , isAddingRepo = False
             , themePreference = Theme.parsePreference flags.themePreference
             , systemPrefersDark = flags.systemPrefersDark
+            , checklistDismissed = flags.checklistDismissed
             , toast = Nothing
             , nextReqId = 2
             }
@@ -371,6 +375,11 @@ update msg model =
                 (Theme.resolvedToString nextResolved)
             )
 
+        DismissSetupChecklist ->
+            ( { model | checklistDismissed = True }
+            , Ports.dismissSetupChecklist
+            )
+
         DismissToast ->
             ( { model | toast = Nothing }, Cmd.none )
 
@@ -546,14 +555,17 @@ view model =
             , expandedMenus = model.expandedMenus
             , isCheckingUpdates = model.isCheckingUpdates
             , isAddingRepo = model.isAddingRepo
+            , checklistDismissed = model.checklistDismissed
             , resolvedTheme = Theme.resolve model.systemPrefersDark model.themePreference
             , onToggleTheme = ToggleThemeClicked
+            , onDismissChecklist = DismissSetupChecklist
             , onRepoInputChanged = RepoInputChanged
             , onAddRepoSubmitted = AddRepoSubmitted
             , onUseExampleRepo = UseExampleRepo
             , onCheckUpdates = CheckUpdatesClicked
             , onOpenSettings = OpenSettings
             , onOpenHomeSettings = OpenHomeSettings
+            , onOpenInstallPermissions = OpenInstallPermissions
             , onOpenDeviceDrawer = OpenDeviceDrawer
             , onLaunchApp = LaunchAppClicked
             , onInstallOrUpdateRepo = InstallOrUpdateRepoClicked

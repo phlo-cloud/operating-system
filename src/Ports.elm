@@ -1,6 +1,7 @@
 port module Ports exposing
     ( addRepoApp
     , checkAllUpdates
+    , dismissSetupChecklist
     , getSnapshot
     , installOrUpdateRepoApp
     , launchApp
@@ -25,7 +26,15 @@ port sendCommand : Encode.Value -> Cmd msg
 port applyTheme : Encode.Value -> Cmd msg
 
 
+port saveChecklistDismissed : Bool -> Cmd msg
+
+
 port onBackendMessage : (Decode.Value -> msg) -> Sub msg
+
+
+dismissSetupChecklist : Cmd msg
+dismissSetupChecklist =
+    saveChecklistDismissed True
 
 
 setTheme : String -> String -> Cmd msg

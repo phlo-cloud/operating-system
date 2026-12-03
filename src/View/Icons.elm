@@ -4,7 +4,6 @@ module View.Icons exposing
     , close
     , download
     , grid
-    , home
     , moon
     , refresh
     , search
@@ -98,13 +97,6 @@ download size =
         [ Svg.path [ SvgAttr.d "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" ] []
         , Svg.polyline [ SvgAttr.points "7 10 12 15 17 10" ] []
         , Svg.line [ SvgAttr.x1 "12", SvgAttr.y1 "15", SvgAttr.x2 "12", SvgAttr.y2 "3" ] []
-        ]
-
-
-home : Int -> Html msg
-home size =
-    iconBase size
-        [ Svg.path [ SvgAttr.d "M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1z" ] []
         ]
 
 

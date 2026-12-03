@@ -11,6 +11,7 @@
     "check:elm": "bun run build:ui && bun run elm:review && bun run elm:test",
     "check:rust": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path src-tauri/Cargo.toml",
     "check": "bun run check:elm && bun run check:rust",
+    "icons": "bun scripts/make-icon.mjs",
     "tauri": "tauri"
   },
   "devDependencies": {

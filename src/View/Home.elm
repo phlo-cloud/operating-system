@@ -13,6 +13,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Set exposing (Set)
 import View.Icons as Icons
+import View.SetupChecklist as SetupChecklist
 
 
 type alias Config msg =
@@ -29,14 +30,17 @@ type alias Config msg =
     , expandedMenus : Set String
     , isCheckingUpdates : Bool
     , isAddingRepo : Bool
+    , checklistDismissed : Bool
     , resolvedTheme : ResolvedTheme
     , onToggleTheme : msg
+    , onDismissChecklist : msg
     , onRepoInputChanged : String -> msg
     , onAddRepoSubmitted : msg
     , onUseExampleRepo : String -> msg
     , onCheckUpdates : msg
     , onOpenSettings : msg
     , onOpenHomeSettings : msg
+    , onOpenInstallPermissions : msg
     , onOpenDeviceDrawer : msg
     , onLaunchApp : String -> msg
     , onInstallOrUpdateRepo : String -> msg
@@ -119,7 +123,7 @@ viewHeader cfg =
                 , Events.onClick cfg.onOpenSettings
                 ]
                 [ Icons.settings 18
-                , if cfg.launcherStatus.isAndroid && not cfg.launcherStatus.isDefaultHome then
+                , if SetupChecklist.hasPendingItems cfg.launcherStatus then
                     span [ Attr.class "icon-btn-dot" ] []
 
                   else
@@ -131,25 +135,16 @@ viewHeader cfg =
 
 viewHomeSetupBanner : Config msg -> Html msg
 viewHomeSetupBanner cfg =
-    if cfg.launcherStatus.isAndroid && not cfg.launcherStatus.isDefaultHome then
-        div [ Attr.class "banner banner-setup" ]
-            [ div [ Attr.class "banner-left" ]
-                [ div [ Attr.class "banner-icon" ] [ Icons.home 16 ]
-                , div [ Attr.class "banner-text" ]
-                    [ div [ Attr.class "banner-title" ] [ text "Set Phlo OS as Home" ]
-                    , div [ Attr.class "banner-subtitle" ] [ text "Use this screen as your default Android launcher" ]
-                    ]
-                ]
-            , button
-                [ Attr.class "btn btn-sm btn-primary"
-                , Attr.type_ "button"
-                , Events.onClick cfg.onOpenHomeSettings
-                ]
-                [ text "Set Default" ]
-            ]
+    if cfg.checklistDismissed then
+        text ""
 
     else
-        text ""
+        SetupChecklist.viewHomeCard
+            { launcherStatus = cfg.launcherStatus
+            , onOpenHomeSettings = cfg.onOpenHomeSettings
+            , onOpenInstallPermissions = cfg.onOpenInstallPermissions
+            }
+            cfg.onDismissChecklist
 
 
 viewUpdatesSummaryBanner : Config msg -> Html msg
@@ -226,7 +221,7 @@ viewAddRepoCard cfg =
                         "repo-input"
                     )
                 , Attr.type_ "text"
-                , Attr.placeholder "org/repo (e.g. madsbuch/learn-polish)"
+                , Attr.placeholder "org/repo (e.g. phlo-cloud/learn-french)"
                 , Attr.value cfg.repoInput
                 , Attr.autocomplete False
                 , Attr.attribute "autocapitalize" "none"
@@ -281,9 +276,9 @@ viewRepoAppsSection cfg =
                 , button
                     [ Attr.class "example-chip"
                     , Attr.type_ "button"
-                    , Events.onClick (cfg.onUseExampleRepo "madsbuch/learn-polish")
+                    , Events.onClick (cfg.onUseExampleRepo "phlo-cloud/learn-french")
                     ]
-                    [ text "Try madsbuch/learn-polish" ]
+                    [ text "Try phlo-cloud/learn-french" ]
                 ]
 
           else

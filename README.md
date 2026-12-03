@@ -6,7 +6,7 @@ An Android home screen launcher built with **Tauri v2**, **strict zero-`unsafe` 
 
 - **Android Home Screen Launcher**: Registers `CATEGORY_HOME` + `CATEGORY_DEFAULT` so Android lets you set Phlo OS as your default Home screen.
 - **GitHub Release App Manager (Primary Priority)**:
-  - Install Android apps directly by GitHub repo reference (`org/repo`, e.g. `madsbuch/learn-polish`, or a full GitHub URL).
+  - Install Android apps directly by GitHub repo reference (`org/repo`, e.g. `phlo-cloud/learn-french`, or a full GitHub URL).
   - Automatically resolves the newest GitHub release, selects the best matching `.apk` asset for the device ABI (`arm64-v8a`, `armeabi-v7a`, `universal`, etc.), downloads it with live progress, inspects its Android package metadata, and launches Android's package installer via `FileProvider`.
   - **Clear Update Indicators**: Apps with newer GitHub releases (tag change or replaced APK asset) are surfaced at the top with a summary banner, highlighted card border, pulsing `Update: old → new` badge, release notes viewer, and a prominent `Update Now` button.
   - Supports an optional GitHub Personal Access Token in Settings for private repositories and higher API rate limits.
