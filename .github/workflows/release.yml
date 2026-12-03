@@ -164,10 +164,13 @@ jobs:
           out_dir="${RUNNER_TEMP}/release-artifacts"
           mkdir -p "${out_dir}"
           apk_name="phlo-os-${VERSION_NAME}-arm64-v8a.apk"
+          latest_apk_name="phlo-os-latest.apk"
           cp "${apk_source}" "${out_dir}/${apk_name}"
+          cp "${apk_source}" "${out_dir}/${latest_apk_name}"
           (cd "${out_dir}" && sha256sum "${apk_name}" > "${apk_name}.sha256")
 
           echo "apk_path=${out_dir}/${apk_name}" >> "$GITHUB_OUTPUT"
+          echo "latest_apk_path=${out_dir}/${latest_apk_name}" >> "$GITHUB_OUTPUT"
           echo "sha_path=${out_dir}/${apk_name}.sha256" >> "$GITHUB_OUTPUT"
 
       - name: Clean up decoded keystore
@@ -181,11 +184,34 @@ jobs:
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           APK_PATH: ${{ steps.artifacts.outputs.apk_path }}
+          LATEST_APK_PATH: ${{ steps.artifacts.outputs.latest_apk_path }}
           SHA_PATH: ${{ steps.artifacts.outputs.sha_path }}
         run: |
           gh release create "${TAG}" \
             "${APK_PATH}" \
+            "${LATEST_APK_PATH}" \
             "${SHA_PATH}" \
+            --latest \
             --title "Phlo OS ${VERSION_NAME}" \
             --generate-notes \
             --notes "Signed Android APK build for \`arm64-v8a\` (\`versionName: ${VERSION_NAME}\`, \`versionCode: ${VERSION_CODE}\`)."
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f latest HEAD
+          git push origin refs/tags/latest --force
+
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest "${LATEST_APK_PATH}" "${SHA_PATH}" --clobber
+            gh release edit latest \
+              --latest=false \
+              --title "Phlo OS latest (${VERSION_NAME})" \
+              --notes "Rolling alias for [${TAG}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG})."
+          else
+            gh release create latest \
+              "${LATEST_APK_PATH}" \
+              "${SHA_PATH}" \
+              --latest=false \
+              --title "Phlo OS latest (${VERSION_NAME})" \
+              --notes "Rolling alias for [${TAG}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG})."
+          fi
