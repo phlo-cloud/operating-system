@@ -8,12 +8,57 @@
 
   const nowMs = Date.now();
   const tzOffsetMinutes = -new Date().getTimezoneOffset();
+  const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  const systemPrefersDark = Boolean(darkQuery && darkQuery.matches);
+
+  let savedThemePreference = "system";
+  try {
+    const raw = localStorage.getItem("phlo.theme");
+    if (raw === "light" || raw === "dark" || raw === "system") {
+      savedThemePreference = raw;
+    }
+  } catch (_) {
+    savedThemePreference = "system";
+  }
+
+  let transitionTimer = null;
+
+  function applyThemeToDocument(preference, resolved, animate) {
+    try {
+      localStorage.setItem("phlo.theme", preference);
+    } catch (_) {
+      // Ignore storage failures in restricted contexts
+    }
+
+    const root = document.documentElement;
+    const nextTheme = resolved === "light" ? "light" : "dark";
+    const changed = root.dataset.theme !== nextTheme;
+
+    if (animate && changed) {
+      root.classList.add("theme-transitioning");
+      if (transitionTimer !== null) {
+        clearTimeout(transitionTimer);
+      }
+      transitionTimer = window.setTimeout(function () {
+        root.classList.remove("theme-transitioning");
+        transitionTimer = null;
+      }, 640);
+    }
+
+    root.dataset.theme = nextTheme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute("content", nextTheme === "light" ? "#f4f7f5" : "#030404");
+    }
+  }
 
   const app = window.Elm.Main.init({
     node: rootNode,
     flags: {
       nowMs,
       tzOffsetMinutes,
+      themePreference: savedThemePreference,
+      systemPrefersDark,
     },
   });
 
@@ -48,6 +93,26 @@
     } catch (err) {
       const message = typeof err === "string" ? err : err && err.message ? err.message : String(err);
       sendToElm("commandError", { requestId, replyKind, message });
+    }
+  }
+
+  if (app.ports && app.ports.applyTheme) {
+    app.ports.applyTheme.subscribe(function (msg) {
+      if (!msg || typeof msg.resolved !== "string") {
+        return;
+      }
+      applyThemeToDocument(msg.preference || "system", msg.resolved, true);
+    });
+  }
+
+  if (darkQuery) {
+    const onSystemThemeChange = function (event) {
+      sendToElm("systemThemeChanged", { isDark: Boolean(event.matches) });
+    };
+    if (typeof darkQuery.addEventListener === "function") {
+      darkQuery.addEventListener("change", onSystemThemeChange);
+    } else if (typeof darkQuery.addListener === "function") {
+      darkQuery.addListener(onSystemThemeChange);
     }
   }
 

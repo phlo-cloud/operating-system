@@ -7,9 +7,23 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#030404" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
     <title>Phlo OS</title>
     <link rel="icon" type="image/svg+xml" href="icon.svg" />
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem("phlo.theme") || "system";
+          var sysDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var resolved = pref === "light" || pref === "dark" ? pref : sysDark ? "dark" : "light";
+          document.documentElement.dataset.theme = resolved;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", resolved === "light" ? "#f4f7f5" : "#030404");
+        } catch (_) {
+          document.documentElement.dataset.theme = "dark";
+        }
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -19,6 +33,8 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
+    <div class="bg-canvas bg-canvas--dark" aria-hidden="true"></div>
+    <div class="bg-canvas bg-canvas--light" aria-hidden="true"></div>
     <div class="noir-atmosphere" aria-hidden="true">
       <div class="smoke smoke--1"></div>
       <div class="smoke smoke--2"></div>

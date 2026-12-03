@@ -7,6 +7,7 @@ import Domain.DeviceApp exposing (DeviceApp)
 import Domain.RepoApp exposing (DownloadProgress, DownloadStage(..), RepoApp)
 import Domain.RepoSlug as RepoSlug
 import Domain.Settings exposing (LauncherStatus)
+import Domain.Theme as Theme exposing (ThemePreference)
 import Html exposing (Html, button, div, span, text)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -23,6 +24,8 @@ import View.SettingsModal as SettingsModal
 type alias Flags =
     { nowMs : Int
     , tzOffsetMinutes : Int
+    , themePreference : String
+    , systemPrefersDark : Bool
     }
 
 
@@ -61,6 +64,8 @@ type alias Model =
     , expandedMenus : Set String
     , isCheckingUpdates : Bool
     , isAddingRepo : Bool
+    , themePreference : ThemePreference
+    , systemPrefersDark : Bool
     , toast : Maybe Toast
     , nextReqId : Int
     }
@@ -89,6 +94,8 @@ type Msg
     | RemoveRepoClicked String
     | OpenAppInfoClicked String
     | UninstallAppClicked String
+    | ToggleThemeClicked
+    | SelectThemePreference ThemePreference
     | DismissToast
 
 
@@ -130,6 +137,8 @@ init flags =
             , expandedMenus = Set.empty
             , isCheckingUpdates = True
             , isAddingRepo = False
+            , themePreference = Theme.parsePreference flags.themePreference
+            , systemPrefersDark = flags.systemPrefersDark
             , toast = Nothing
             , nextReqId = 2
             }
@@ -330,6 +339,38 @@ update msg model =
             , Ports.uninstallApp ("uninstall-" ++ String.fromInt model.nextReqId) packageName
             )
 
+        ToggleThemeClicked ->
+            let
+                currentResolved : Theme.ResolvedTheme
+                currentResolved =
+                    Theme.resolve model.systemPrefersDark model.themePreference
+
+                nextPref : ThemePreference
+                nextPref =
+                    Theme.toggle currentResolved
+
+                nextResolved : Theme.ResolvedTheme
+                nextResolved =
+                    Theme.resolve model.systemPrefersDark nextPref
+            in
+            ( { model | themePreference = nextPref }
+            , Ports.setTheme
+                (Theme.preferenceToString nextPref)
+                (Theme.resolvedToString nextResolved)
+            )
+
+        SelectThemePreference nextPref ->
+            let
+                nextResolved : Theme.ResolvedTheme
+                nextResolved =
+                    Theme.resolve model.systemPrefersDark nextPref
+            in
+            ( { model | themePreference = nextPref }
+            , Ports.setTheme
+                (Theme.preferenceToString nextPref)
+                (Theme.resolvedToString nextResolved)
+            )
+
         DismissToast ->
             ( { model | toast = Nothing }, Cmd.none )
 
@@ -455,6 +496,18 @@ handleBackendEvent event model =
             , Ports.getSnapshot ("resume-" ++ String.fromInt model.nextReqId)
             )
 
+        SystemThemeChanged isDark ->
+            let
+                nextResolved : Theme.ResolvedTheme
+                nextResolved =
+                    Theme.resolve isDark model.themePreference
+            in
+            ( { model | systemPrefersDark = isDark }
+            , Ports.setTheme
+                (Theme.preferenceToString model.themePreference)
+                (Theme.resolvedToString nextResolved)
+            )
+
 
 applySnapshot : OsSnapshot -> Model -> Model
 applySnapshot snapshot model =
@@ -493,6 +546,8 @@ view model =
             , expandedMenus = model.expandedMenus
             , isCheckingUpdates = model.isCheckingUpdates
             , isAddingRepo = model.isAddingRepo
+            , resolvedTheme = Theme.resolve model.systemPrefersDark model.themePreference
+            , onToggleTheme = ToggleThemeClicked
             , onRepoInputChanged = RepoInputChanged
             , onAddRepoSubmitted = AddRepoSubmitted
             , onUseExampleRepo = UseExampleRepo
@@ -524,8 +579,10 @@ view model =
             SettingsOverlay ->
                 SettingsModal.view
                     { launcherStatus = model.launcherStatus
+                    , themePreference = model.themePreference
                     , hasGithubToken = model.hasGithubToken
                     , tokenInput = model.tokenInput
+                    , onSelectTheme = SelectThemePreference
                     , onTokenInputChanged = TokenInputChanged
                     , onSaveToken = SaveTokenSubmitted
                     , onClearToken = ClearTokenClicked

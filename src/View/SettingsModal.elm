@@ -4,6 +4,7 @@ module View.SettingsModal exposing
     )
 
 import Domain.Settings exposing (LauncherStatus)
+import Domain.Theme exposing (ThemePreference(..))
 import Html exposing (Html, button, div, form, input, span, text)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -12,8 +13,10 @@ import View.Icons as Icons
 
 type alias Config msg =
     { launcherStatus : LauncherStatus
+    , themePreference : ThemePreference
     , hasGithubToken : Bool
     , tokenInput : String
+    , onSelectTheme : ThemePreference -> msg
     , onTokenInputChanged : String -> msg
     , onSaveToken : msg
     , onClearToken : msg
@@ -37,10 +40,55 @@ view cfg =
                     ]
                     [ Icons.close 18 ]
                 ]
+            , viewAppearanceSection cfg
             , viewAndroidLauncherSection cfg
             , viewGithubTokenSection cfg
             ]
         ]
+
+
+viewAppearanceSection : Config msg -> Html msg
+viewAppearanceSection cfg =
+    div [ Attr.class "settings-group" ]
+        [ div []
+            [ div [ Attr.class "settings-title" ] [ text "Appearance" ]
+            , div [ Attr.class "settings-desc" ] [ text "Follow the system theme or choose light or dark mode." ]
+            ]
+        , div [ Attr.class "theme-segmented", Attr.attribute "role" "radiogroup", Attr.attribute "aria-label" "Theme" ]
+            [ themeOption cfg SystemTheme "Auto"
+            , themeOption cfg LightTheme "Light"
+            , themeOption cfg DarkTheme "Dark"
+            ]
+        ]
+
+
+themeOption : Config msg -> ThemePreference -> String -> Html msg
+themeOption cfg option label =
+    let
+        isActive : Bool
+        isActive =
+            cfg.themePreference == option
+    in
+    button
+        [ Attr.class
+            (if isActive then
+                "theme-seg-btn theme-seg-btn-active"
+
+             else
+                "theme-seg-btn"
+            )
+        , Attr.type_ "button"
+        , Attr.attribute "role" "radio"
+        , Attr.attribute "aria-checked"
+            (if isActive then
+                "true"
+
+             else
+                "false"
+            )
+        , Events.onClick (cfg.onSelectTheme option)
+        ]
+        [ text label ]
 
 
 viewAndroidLauncherSection : Config msg -> Html msg

@@ -10,6 +10,7 @@ port module Ports exposing
     , openInstallPermissionSettings
     , removeRepoApp
     , setGithubToken
+    , setTheme
     , uninstallApp
     )
 
@@ -21,7 +22,20 @@ import Json.Encode as Encode
 port sendCommand : Encode.Value -> Cmd msg
 
 
+port applyTheme : Encode.Value -> Cmd msg
+
+
 port onBackendMessage : (Decode.Value -> msg) -> Sub msg
+
+
+setTheme : String -> String -> Cmd msg
+setTheme preference resolved =
+    applyTheme
+        (Encode.object
+            [ ( "preference", Encode.string preference )
+            , ( "resolved", Encode.string resolved )
+            ]
+        )
 
 
 getSnapshot : String -> Cmd msg

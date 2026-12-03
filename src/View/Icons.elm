@@ -5,9 +5,11 @@ module View.Icons exposing
     , download
     , grid
     , home
+    , moon
     , refresh
     , search
     , settings
+    , sun
     , trash
     )
 
@@ -113,4 +115,26 @@ trash size =
         , Svg.path [ SvgAttr.d "M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" ] []
         , Svg.path [ SvgAttr.d "M10 11v6" ] []
         , Svg.path [ SvgAttr.d "M14 11v6" ] []
+        ]
+
+
+sun : Int -> Html msg
+sun size =
+    iconBase size
+        [ Svg.circle [ SvgAttr.cx "12", SvgAttr.cy "12", SvgAttr.r "4" ] []
+        , Svg.line [ SvgAttr.x1 "12", SvgAttr.y1 "2", SvgAttr.x2 "12", SvgAttr.y2 "4" ] []
+        , Svg.line [ SvgAttr.x1 "12", SvgAttr.y1 "20", SvgAttr.x2 "12", SvgAttr.y2 "22" ] []
+        , Svg.line [ SvgAttr.x1 "4.93", SvgAttr.y1 "4.93", SvgAttr.x2 "6.34", SvgAttr.y2 "6.34" ] []
+        , Svg.line [ SvgAttr.x1 "17.66", SvgAttr.y1 "17.66", SvgAttr.x2 "19.07", SvgAttr.y2 "19.07" ] []
+        , Svg.line [ SvgAttr.x1 "2", SvgAttr.y1 "12", SvgAttr.x2 "4", SvgAttr.y2 "12" ] []
+        , Svg.line [ SvgAttr.x1 "20", SvgAttr.y1 "12", SvgAttr.x2 "22", SvgAttr.y2 "12" ] []
+        , Svg.line [ SvgAttr.x1 "6.34", SvgAttr.y1 "17.66", SvgAttr.x2 "4.93", SvgAttr.y2 "19.07" ] []
+        , Svg.line [ SvgAttr.x1 "19.07", SvgAttr.y1 "4.93", SvgAttr.x2 "17.66", SvgAttr.y2 "6.34" ] []
+        ]
+
+
+moon : Int -> Html msg
+moon size =
+    iconBase size
+        [ Svg.path [ SvgAttr.d "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" ] []
         ]

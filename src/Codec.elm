@@ -45,6 +45,7 @@ type BackendEvent
     | DownloadProgressReceived DownloadProgress
     | PackagesChanged
     | AppResumed
+    | SystemThemeChanged Bool
 
 
 encodeCommand : String -> String -> String -> List ( String, Encode.Value ) -> Encode.Value
@@ -98,6 +99,10 @@ decodeByKind kind =
 
         "appResumed" ->
             Decode.succeed AppResumed
+
+        "systemThemeChanged" ->
+            Decode.field "payload"
+                (Decode.map SystemThemeChanged (Decode.field "isDark" Decode.bool))
 
         other ->
             Decode.fail ("Unknown backend event kind: " ++ other)

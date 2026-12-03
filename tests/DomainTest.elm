@@ -3,6 +3,7 @@ module DomainTest exposing (suite)
 import Domain.DeviceApp as DeviceApp
 import Domain.RepoApp as RepoApp
 import Domain.RepoSlug as RepoSlug
+import Domain.Theme as Theme
 import Expect
 import Test exposing (Test, describe, test)
 
@@ -64,6 +65,22 @@ suite =
                     , DeviceApp.matchesQuery "chrome" sample
                     )
                         |> Expect.equal ( True, True, False )
+            ]
+        , describe "Theme"
+            [ test "parses preferences and resolves against system dark mode" <|
+                \_ ->
+                    [ Theme.resolve True (Theme.parsePreference "system")
+                    , Theme.resolve False (Theme.parsePreference "system")
+                    , Theme.resolve True (Theme.parsePreference "light")
+                    , Theme.resolve False (Theme.parsePreference "dark")
+                    ]
+                        |> Expect.equal [ Theme.Dark, Theme.Light, Theme.Light, Theme.Dark ]
+            , test "toggles between dark and light preferences" <|
+                \_ ->
+                    ( Theme.toggle Theme.Dark
+                    , Theme.toggle Theme.Light
+                    )
+                        |> Expect.equal ( Theme.LightTheme, Theme.DarkTheme )
             ]
         ]
 

@@ -7,6 +7,7 @@ import Dict exposing (Dict)
 import Domain.RepoApp as RepoApp exposing (DownloadProgress, DownloadStage(..), RepoApp, RepoAppStatus(..))
 import Domain.RepoSlug as RepoSlug
 import Domain.Settings exposing (LauncherStatus)
+import Domain.Theme exposing (ResolvedTheme(..))
 import Html exposing (Html, button, div, form, img, input, span, text)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -28,6 +29,8 @@ type alias Config msg =
     , expandedMenus : Set String
     , isCheckingUpdates : Bool
     , isAddingRepo : Bool
+    , resolvedTheme : ResolvedTheme
+    , onToggleTheme : msg
     , onRepoInputChanged : String -> msg
     , onAddRepoSubmitted : msg
     , onUseExampleRepo : String -> msg
@@ -68,6 +71,32 @@ viewHeader cfg =
             ]
         , div [ Attr.class "header-actions" ]
             [ button
+                [ Attr.class "icon-btn"
+                , Attr.type_ "button"
+                , Attr.title
+                    (case cfg.resolvedTheme of
+                        Dark ->
+                            "Switch to light mode"
+
+                        Light ->
+                            "Switch to dark mode"
+                    )
+                , Attr.attribute "aria-label"
+                    (case cfg.resolvedTheme of
+                        Dark ->
+                            "Switch to light mode"
+
+                        Light ->
+                            "Switch to dark mode"
+                    )
+                , Events.onClick cfg.onToggleTheme
+                ]
+                [ span [ Attr.class "theme-icon-stack", Attr.attribute "aria-hidden" "true" ]
+                    [ span [ Attr.class "theme-icon theme-icon--sun" ] [ Icons.sun 18 ]
+                    , span [ Attr.class "theme-icon theme-icon--moon" ] [ Icons.moon 18 ]
+                    ]
+                ]
+            , button
                 [ Attr.class
                     (if cfg.isCheckingUpdates then
                         "icon-btn spin"
