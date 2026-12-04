@@ -5,7 +5,7 @@ import Codec exposing (BackendEvent(..), OsSnapshot)
 import Dict exposing (Dict)
 import Domain.ChangeOrder as ChangeOrder exposing (ChangeOrder, OrderStage(..))
 import Domain.DeviceApp exposing (DeviceApp)
-import Domain.RepoApp exposing (DownloadProgress, DownloadStage(..), RepoApp)
+import Domain.RepoApp as RepoApp exposing (DownloadProgress, DownloadStage(..), OsUpdateStatus, RepoApp)
 import Domain.RepoSlug as RepoSlug
 import Domain.Settings exposing (LauncherStatus)
 import Domain.Theme as Theme exposing (ThemePreference)
@@ -19,6 +19,7 @@ import View.AppMenuModal as AppMenuModal exposing (PopoverMode(..))
 import View.DeviceDrawer as DeviceDrawer
 import View.Home as Home
 import View.Icons as Icons
+import View.OsUpdateModal as OsUpdateModal
 import View.SettingsModal as SettingsModal
 
 
@@ -37,6 +38,7 @@ type Overlay
     | SettingsOverlay
     | AddRepoOverlay
     | AppPopoverOverlay String PopoverMode
+    | OsUpdateOverlay
 
 
 type ToastKind
@@ -58,6 +60,9 @@ type alias Model =
     , launcherStatus : LauncherStatus
     , hasGithubToken : Bool
     , updatesAvailableCount : Int
+    , osUpdate : OsUpdateStatus
+    , dismissedOsUpdateTag : Maybe String
+    , isUpdatingOs : Bool
     , repoInput : String
     , repoInputTouched : Bool
     , drawerQuery : String
@@ -93,6 +98,9 @@ type Msg
     | UseOrderSuggestion String
     | SubmitMockOrder
     | DismissMockOrder Int
+    | OpenOsUpdateModal
+    | DismissOsUpdateModal
+    | InstallOsUpdateClicked
     | CheckUpdatesClicked
     | OpenDeviceDrawer
     | CloseOverlay
@@ -142,6 +150,13 @@ init flags =
                 }
             , hasGithubToken = False
             , updatesAvailableCount = 0
+            , osUpdate =
+                { hasUpdate = False
+                , currentVersion = Nothing
+                , latestRelease = Nothing
+                }
+            , dismissedOsUpdateTag = Nothing
+            , isUpdatingOs = False
             , repoInput = ""
             , repoInputTouched = False
             , drawerQuery = ""
@@ -353,6 +368,36 @@ update msg model =
                 | changeOrders = List.filter (\order -> order.id /= orderId) model.changeOrders
               }
             , Cmd.none
+            )
+
+        OpenOsUpdateModal ->
+            ( { model | overlay = OsUpdateOverlay }, Cmd.none )
+
+        DismissOsUpdateModal ->
+            let
+                latestTag : Maybe String
+                latestTag =
+                    Maybe.map .tagName model.osUpdate.latestRelease
+            in
+            ( { model
+                | overlay = NoOverlay
+                , dismissedOsUpdateTag = latestTag
+              }
+            , Cmd.none
+            )
+
+        InstallOsUpdateClicked ->
+            let
+                reqId : String
+                reqId =
+                    "os-update-" ++ String.fromInt model.nextReqId
+            in
+            ( { model
+                | isUpdatingOs = True
+                , nextReqId = model.nextReqId + 1
+                , toast = Nothing
+              }
+            , Ports.installOsUpdate reqId
             )
 
         CheckUpdatesClicked ->
@@ -622,6 +667,10 @@ handleBackendEvent event model =
                 addedFromSheet =
                     String.startsWith "add-" reqId
 
+                wasOsUpdate : Bool
+                wasOsUpdate =
+                    String.startsWith "os-update-" reqId
+
                 clearedInput : String
                 clearedInput =
                     if addedFromSheet then
@@ -630,9 +679,17 @@ handleBackendEvent event model =
                     else
                         updatedModel.repoInput
 
+                nextDismissedTag : Maybe String
+                nextDismissedTag =
+                    if wasOsUpdate then
+                        Maybe.map .tagName result.snapshot.osUpdate.latestRelease
+
+                    else
+                        updatedModel.dismissedOsUpdateTag
+
                 nextOverlay : Overlay
                 nextOverlay =
-                    if addedFromSheet && updatedModel.overlay == AddRepoOverlay then
+                    if (addedFromSheet && updatedModel.overlay == AddRepoOverlay) || (wasOsUpdate && updatedModel.overlay == OsUpdateOverlay) then
                         NoOverlay
 
                     else
@@ -640,6 +697,8 @@ handleBackendEvent event model =
             in
             ( { updatedModel
                 | isAddingRepo = False
+                , isUpdatingOs = False
+                , dismissedOsUpdateTag = nextDismissedTag
                 , repoInput = clearedInput
                 , repoInputTouched = False
                 , overlay = nextOverlay
@@ -664,6 +723,12 @@ handleBackendEvent event model =
 
                     else
                         model.isAddingRepo
+                , isUpdatingOs =
+                    if String.startsWith "os-update-" reqId then
+                        False
+
+                    else
+                        model.isUpdatingOs
                 , isCheckingUpdates =
                     if String.startsWith "check-" reqId || reqId == "init-check-updates" then
                         False
@@ -722,12 +787,36 @@ handleBackendEvent event model =
 
 applySnapshot : OsSnapshot -> Model -> Model
 applySnapshot snapshot model =
+    let
+        shouldAutoPromptOsUpdate : Bool
+        shouldAutoPromptOsUpdate =
+            snapshot.osUpdate.hasUpdate
+                && model.overlay
+                == NoOverlay
+                && (case snapshot.osUpdate.latestRelease of
+                        Just latest ->
+                            model.dismissedOsUpdateTag /= Just latest.tagName
+
+                        Nothing ->
+                            False
+                   )
+
+        nextOverlay : Overlay
+        nextOverlay =
+            if shouldAutoPromptOsUpdate then
+                OsUpdateOverlay
+
+            else
+                model.overlay
+    in
     { model
         | repoApps = snapshot.repoApps
         , deviceApps = snapshot.deviceApps
         , launcherStatus = snapshot.launcherStatus
         , hasGithubToken = snapshot.hasGithubToken
         , updatesAvailableCount = snapshot.updatesAvailableCount
+        , osUpdate = snapshot.osUpdate
+        , overlay = nextOverlay
     }
 
 
@@ -740,6 +829,7 @@ view model =
             , repoApps = model.repoApps
             , deviceAppsCount = List.length model.deviceApps
             , updatesAvailableCount = model.updatesAvailableCount
+            , hasOsUpdate = model.osUpdate.hasUpdate
             , launcherStatus = model.launcherStatus
             , activeDownloads = model.activeDownloads
             , changeOrders = model.changeOrders
@@ -751,6 +841,7 @@ view model =
             , onOpenAddRepo = OpenAddRepoOverlay
             , onQuickAddExample = QuickAddExampleRepo
             , onCheckUpdates = CheckUpdatesClicked
+            , onOpenOsUpdate = OpenOsUpdateModal
             , onOpenSettings = OpenSettings
             , onOpenHomeSettings = OpenHomeSettings
             , onOpenInstallPermissions = OpenInstallPermissions
@@ -837,6 +928,28 @@ view model =
 
                     Nothing ->
                         text ""
+
+            OsUpdateOverlay ->
+                let
+                    maybeOsProgress : Maybe DownloadProgress
+                    maybeOsProgress =
+                        Dict.get RepoApp.osRepoSlug model.activeDownloads
+                            |> Maybe.andThen
+                                (\p ->
+                                    if p.stage == Idle then
+                                        Nothing
+
+                                    else
+                                        Just p
+                                )
+                in
+                OsUpdateModal.view
+                    { osUpdate = model.osUpdate
+                    , maybeDownload = maybeOsProgress
+                    , isUpdating = model.isUpdatingOs
+                    , onUpdateNow = InstallOsUpdateClicked
+                    , onDismiss = DismissOsUpdateModal
+                    }
         , case model.toast of
             Just toast ->
                 viewToast toast

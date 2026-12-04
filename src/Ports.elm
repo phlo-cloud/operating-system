@@ -4,6 +4,7 @@ port module Ports exposing
     , dismissSetupChecklist
     , getSnapshot
     , installOrUpdateRepoApp
+    , installOsUpdate
     , launchApp
     , onBackendMessage
     , openAppInfo
@@ -69,6 +70,16 @@ installOrUpdateRepoApp requestId repo =
             "installResult"
             "install_or_update_repo_app"
             [ ( "repo", Encode.string repo ) ]
+        )
+
+
+installOsUpdate : String -> Cmd msg
+installOsUpdate requestId =
+    sendCommand
+        (Codec.encodeCommand requestId
+            "installResult"
+            "install_os_update"
+            []
         )
 
 

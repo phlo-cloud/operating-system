@@ -14,10 +14,13 @@ use crate::error::AppError;
 use crate::github::{self, ReleaseInfo};
 use crate::repo::RepoSlug;
 use crate::store::{
-    PendingInstall, RegistryState, RepoAppView, TrackedRepoApp, load_state, save_state,
+    OsUpdateView, PendingInstall, RegistryState, RepoAppView, TrackedRepoApp, is_newer_os_release,
+    load_state, save_state,
 };
 
 pub(crate) const EVENT_DOWNLOAD_PROGRESS: &str = "phlo://download-progress";
+pub(crate) const SELF_REPO_SLUG: &str = "phlo-cloud/operating-system";
+pub(crate) const SELF_PACKAGE_NAME: &str = "cloud.phlo.os";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +39,7 @@ pub(crate) struct OsSnapshot {
     pub(crate) launcher_status: LauncherStatus,
     pub(crate) has_github_token: bool,
     pub(crate) updates_available_count: usize,
+    pub(crate) os_update: OsUpdateView,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -92,7 +96,19 @@ impl AppManager {
             .map(|a| (a.package_name.as_str(), a))
             .collect();
 
-        let (mut repo_views, has_github_token) = self.with_state_mut(|state| {
+        let current_os_version = if let Some(dev_app) = installed_by_pkg.get(SELF_PACKAGE_NAME) {
+            dev_app.version_name.clone()
+        } else if launcher_status.is_android {
+            launcher
+                .get_package_info(SELF_PACKAGE_NAME)
+                .ok()
+                .filter(|s| s.installed)
+                .and_then(|s| s.version_name)
+        } else {
+            None
+        };
+
+        let (mut repo_views, has_github_token, os_latest_release) = self.with_state_mut(|state| {
             let mut dirty = false;
 
             for tracked in &mut state.repo_apps {
@@ -140,7 +156,7 @@ impl AppManager {
                 .as_deref()
                 .is_some_and(|t| !t.trim().is_empty());
 
-            Ok((views, has_token))
+            Ok((views, has_token, state.os_latest_release.clone()))
         })?;
 
         // Surface apps with available updates first, then alphabetical by display name.
@@ -153,6 +169,10 @@ impl AppManager {
         });
 
         let updates_available_count = repo_views.iter().filter(|a| a.has_update).count();
+        let has_os_update = launcher_status.is_android
+            && os_latest_release
+                .as_ref()
+                .is_some_and(|rel| is_newer_os_release(current_os_version.as_deref(), &rel.tag_name));
 
         Ok(OsSnapshot {
             repo_apps: repo_views,
@@ -160,6 +180,11 @@ impl AppManager {
             launcher_status,
             has_github_token,
             updates_available_count,
+            os_update: OsUpdateView {
+                has_update: has_os_update,
+                current_version: current_os_version,
+                latest_release: os_latest_release,
+            },
         })
     }
 
@@ -298,8 +323,24 @@ impl AppManager {
             }
         }
 
+        let os_release_outcome = if let Ok(os_slug) = RepoSlug::parse(SELF_REPO_SLUG) {
+            github::fetch_latest_release(
+                &self.client,
+                &os_slug,
+                token.as_deref(),
+                &launcher_status.supported_abis,
+            )
+            .await
+            .ok()
+        } else {
+            None
+        };
+
         let now = Utc::now().to_rfc3339();
         self.with_state_mut(|state| {
+            if let Some(os_release) = os_release_outcome {
+                state.os_latest_release = Some(os_release);
+            }
             for (canonical, outcome) in results {
                 if let Some(entry) = state
                     .repo_apps
@@ -322,6 +363,79 @@ impl AppManager {
         })?;
 
         self.build_snapshot(app)
+    }
+
+    /// Downloads the newest Phlo OS release APK (`phlo-cloud/operating-system`) and launches
+    /// Android's system package installer to upgrade Phlo OS itself.
+    ///
+    /// # Errors
+    /// Returns [`AppError`] on GitHub/network errors, APK inspection errors, or installer errors.
+    pub(crate) async fn install_os_update<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+    ) -> Result<InstallActionResult, AppError> {
+        let slug = RepoSlug::parse(SELF_REPO_SLUG)?;
+        let launcher_status = app.phlo_launcher().get_launcher_status()?;
+        let token = self.current_token();
+
+        emit_progress(app, SELF_REPO_SLUG, "fetching_release", 0, 0);
+
+        let release = github::fetch_latest_release(
+            &self.client,
+            &slug,
+            token.as_deref(),
+            &launcher_status.supported_abis,
+        )
+        .await?;
+
+        self.with_state_mut(|state| {
+            state.os_latest_release = Some(release.clone());
+            save_state(&self.state_path, state)
+        })?;
+
+        let apk_filename = format!("phlo-os-self-{}.apk", release.apk_asset.id);
+        let apk_path = self.apks_dir.join(apk_filename);
+
+        emit_progress(
+            app,
+            SELF_REPO_SLUG,
+            "downloading",
+            0,
+            release.apk_asset.size,
+        );
+
+        github::download_apk(
+            &self.client,
+            &release.apk_asset,
+            &apk_path,
+            token.as_deref(),
+            |downloaded, total| {
+                emit_progress(app, SELF_REPO_SLUG, "downloading", downloaded, total);
+            },
+        )
+        .await?;
+
+        emit_progress(
+            app,
+            SELF_REPO_SLUG,
+            "inspecting",
+            release.apk_asset.size,
+            release.apk_asset.size,
+        );
+
+        let apk_path_str = apk_path.to_string_lossy().into_owned();
+        let launcher = app.phlo_launcher();
+        let _inspection = launcher.inspect_apk(&apk_path_str)?;
+        let install_response: InstallApkResponse = launcher.install_apk(&apk_path_str)?;
+
+        emit_progress(app, SELF_REPO_SLUG, "idle", 0, 0);
+
+        let snapshot = self.build_snapshot(app)?;
+        Ok(InstallActionResult {
+            snapshot,
+            install_status: install_response.status,
+            message: install_response.message,
+        })
     }
 
     /// Removes a repository from Phlo OS tracking.

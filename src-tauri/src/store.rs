@@ -205,20 +205,58 @@ impl TrackedRepoApp {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct OsUpdateView {
+    pub(crate) has_update: bool,
+    pub(crate) current_version: Option<String>,
+    pub(crate) latest_release: Option<ReleaseInfo>,
+}
+
+/// Returns `true` when `latest_tag` represents a newer Phlo OS build than `current_version`.
+///
+/// Release tags follow `vYYYY.MM.DD-HHMM` while Android `versionName` is `YYYY.MM.DD-HHMM`,
+/// so stripping a leading `v` allows monotonic comparison for datetime versions without
+/// false-positive downgrade prompts.
+#[must_use]
+pub(crate) fn is_newer_os_release(current_version: Option<&str>, latest_tag: &str) -> bool {
+    let Some(raw_current) = current_version else {
+        return false;
+    };
+    let current = strip_v_prefix(raw_current.trim());
+    let latest = strip_v_prefix(latest_tag.trim());
+
+    if current.is_empty() || latest.is_empty() || current == latest {
+        return false;
+    }
+
+    if looks_like_datetime_version(current) && looks_like_datetime_version(latest) {
+        return latest > current;
+    }
+
+    true
+}
+
+fn strip_v_prefix(version: &str) -> &str {
+    version
+        .strip_prefix('v')
+        .or_else(|| version.strip_prefix('V'))
+        .unwrap_or(version)
+}
+
+fn looks_like_datetime_version(version: &str) -> bool {
+    let mut chars = version.chars();
+    let year_ok = chars.by_ref().take(4).all(|c| c.is_ascii_digit());
+    let dot_ok = chars.next() == Some('.');
+    year_ok && dot_ok && version.len() >= 15
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct RegistryState {
     pub(crate) version: u32,
     pub(crate) repo_apps: Vec<TrackedRepoApp>,
     pub(crate) github_token: Option<String>,
-}
-
-impl Default for RegistryState {
-    fn default() -> Self {
-        Self {
-            version: STATE_VERSION,
-            repo_apps: Vec::new(),
-            github_token: None,
-        }
-    }
+    #[serde(default)]
+    pub(crate) os_latest_release: Option<ReleaseInfo>,
 }
 
 /// Loads persisted state from disk, returning [`RegistryState::default`] if the file does not exist.
@@ -227,7 +265,10 @@ impl Default for RegistryState {
 /// Returns [`AppError`] if the file exists but cannot be read or parsed.
 pub(crate) fn load_state(path: &Path) -> Result<RegistryState, AppError> {
     if !path.exists() {
-        return Ok(RegistryState::default());
+        return Ok(RegistryState {
+            version: STATE_VERSION,
+            ..RegistryState::default()
+        });
     }
     let bytes = std::fs::read(path)?;
     let state: RegistryState = serde_json::from_slice(&bytes)?;
@@ -253,7 +294,9 @@ pub(crate) fn save_state(path: &Path, state: &RegistryState) -> Result<(), AppEr
 mod tests {
     use tauri_plugin_phlo_launcher::PackageStatus;
 
-    use super::{PendingInstall, TrackedRepoApp, load_state, save_state, RegistryState};
+    use super::{
+        PendingInstall, RegistryState, TrackedRepoApp, is_newer_os_release, load_state, save_state,
+    };
     use crate::github::{ApkAsset, ReleaseInfo};
 
     fn sample_release(tag: &str, asset_id: u64, updated_at: &str) -> ReleaseInfo {
@@ -357,5 +400,23 @@ mod tests {
                 assert_eq!(restored.repo_apps.len(), 1);
             }
         }
+    }
+
+    #[test]
+    fn compares_os_datetime_versions_without_downgrading() {
+        assert!(!is_newer_os_release(None, "v2026.12.04-1200"));
+        assert!(!is_newer_os_release(
+            Some("2026.12.04-1200"),
+            "v2026.12.04-1200"
+        ));
+        assert!(is_newer_os_release(
+            Some("2026.12.04-0915"),
+            "v2026.12.04-1200"
+        ));
+        assert!(!is_newer_os_release(
+            Some("2026.12.04-1300"),
+            "v2026.12.04-1200"
+        ));
+        assert!(is_newer_os_release(Some("0.1.0"), "v2026.12.04-1200"));
     }
 }

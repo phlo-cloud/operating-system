@@ -2118,3 +2118,123 @@ input {
   font-size: 0.68rem;
   color: var(--text-secondary);
 }
+
+
+/* ==========================================================================
+   Phlo OS Self-Update Prompt Modal & Header Pill
+   ========================================================================== */
+
+.os-header-update-pill {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--update-border);
+  background: var(--update-bg);
+  color: var(--update-strong);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: transform 0.14s var(--ease-organic), background 0.16s ease;
+}
+
+.os-header-update-pill:active {
+  transform: scale(0.94);
+}
+
+.os-update-dialog {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 356px;
+  padding: 20px;
+  border-radius: 24px;
+  background: var(--bg-sheet);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: popSpring 0.24s var(--ease-organic);
+}
+
+.os-update-badge-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.os-update-emblem {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: var(--update-bg);
+  border: 1px solid var(--update-border);
+  color: var(--update-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.os-update-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.os-update-title {
+  font-size: 1.18rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.os-update-subtitle {
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.os-update-meta-card {
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.os-update-version-line {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.os-update-size-line {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.os-update-notes {
+  max-height: 130px;
+}
+
+.os-update-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.os-update-primary-btn,
+.os-update-later-btn {
+  width: 100%;
+}

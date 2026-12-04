@@ -12,6 +12,7 @@ import Domain.RepoApp
         ( ApkAsset
         , DownloadProgress
         , DownloadStage(..)
+        , OsUpdateStatus
         , ReleaseInfo
         , RepoApp
         , RepoAppStatus(..)
@@ -27,6 +28,7 @@ type alias OsSnapshot =
     , launcherStatus : LauncherStatus
     , hasGithubToken : Bool
     , updatesAvailableCount : Int
+    , osUpdate : OsUpdateStatus
     }
 
 
@@ -115,12 +117,30 @@ decodeByKind kind =
 
 snapshotDecoder : Decoder OsSnapshot
 snapshotDecoder =
-    Decode.map5 OsSnapshot
-        (Decode.field "repoApps" (Decode.list repoAppDecoder))
-        (Decode.field "deviceApps" (Decode.list deviceAppDecoder))
-        (Decode.field "launcherStatus" launcherStatusDecoder)
-        (Decode.field "hasGithubToken" Decode.bool)
-        (Decode.field "updatesAvailableCount" Decode.int)
+    Decode.succeed OsSnapshot
+        |> andMap (Decode.field "repoApps" (Decode.list repoAppDecoder))
+        |> andMap (Decode.field "deviceApps" (Decode.list deviceAppDecoder))
+        |> andMap (Decode.field "launcherStatus" launcherStatusDecoder)
+        |> andMap (Decode.field "hasGithubToken" Decode.bool)
+        |> andMap (Decode.field "updatesAvailableCount" Decode.int)
+        |> andMap
+            (Decode.oneOf
+                [ Decode.field "osUpdate" osUpdateDecoder
+                , Decode.succeed
+                    { hasUpdate = False
+                    , currentVersion = Nothing
+                    , latestRelease = Nothing
+                    }
+                ]
+            )
+
+
+osUpdateDecoder : Decoder OsUpdateStatus
+osUpdateDecoder =
+    Decode.map3 OsUpdateStatus
+        (Decode.field "hasUpdate" Decode.bool)
+        (Decode.field "currentVersion" (Decode.nullable Decode.string))
+        (Decode.field "latestRelease" (Decode.nullable releaseInfoDecoder))
 
 
 installResultDecoder : Decoder InstallResult

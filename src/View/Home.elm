@@ -21,6 +21,7 @@ type alias Config msg =
     , repoApps : List RepoApp
     , deviceAppsCount : Int
     , updatesAvailableCount : Int
+    , hasOsUpdate : Bool
     , launcherStatus : LauncherStatus
     , activeDownloads : Dict String DownloadProgress
     , changeOrders : List ChangeOrder
@@ -32,6 +33,7 @@ type alias Config msg =
     , onOpenAddRepo : msg
     , onQuickAddExample : String -> msg
     , onCheckUpdates : msg
+    , onOpenOsUpdate : msg
     , onOpenSettings : msg
     , onOpenHomeSettings : msg
     , onOpenInstallPermissions : msg
@@ -64,7 +66,21 @@ viewHeader cfg =
             , div [ Attr.class "clock-date" ] [ text cfg.clockDate ]
             ]
         , div [ Attr.class "header-actions" ]
-            [ button
+            [ if cfg.hasOsUpdate then
+                button
+                    [ Attr.class "os-header-update-pill"
+                    , Attr.type_ "button"
+                    , Attr.title "Phlo OS update available"
+                    , Attr.attribute "aria-label" "Phlo OS update available"
+                    , Events.onClick cfg.onOpenOsUpdate
+                    ]
+                    [ span [ Attr.class "pulse-dot" ] []
+                    , span [] [ text "OS ↑" ]
+                    ]
+
+              else
+                text ""
+            , button
                 [ Attr.class "icon-btn"
                 , Attr.type_ "button"
                 , Attr.title

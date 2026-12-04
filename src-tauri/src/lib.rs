@@ -40,6 +40,14 @@ async fn install_or_update_repo_app(
 }
 
 #[tauri::command]
+async fn install_os_update(
+    app: AppHandle,
+    manager: State<'_, AppManager>,
+) -> Result<InstallActionResult, AppError> {
+    manager.install_os_update(&app).await
+}
+
+#[tauri::command]
 async fn check_all_updates(
     app: AppHandle,
     manager: State<'_, AppManager>,
@@ -121,6 +129,7 @@ pub fn run() {
             get_snapshot,
             add_repo_app,
             install_or_update_repo_app,
+            install_os_update,
             check_all_updates,
             remove_repo_app,
             set_github_token,

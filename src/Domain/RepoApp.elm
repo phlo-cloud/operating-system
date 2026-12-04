@@ -2,11 +2,14 @@ module Domain.RepoApp exposing
     ( ApkAsset
     , DownloadProgress
     , DownloadStage(..)
+    , OsUpdateStatus
     , ReleaseInfo
     , RepoApp
     , RepoAppStatus(..)
     , formatBytes
     , initialMonogram
+    , osRepoSlug
+    , osVersionDeltaText
     , progressPercent
     , stageLabel
     , versionDeltaText
@@ -70,6 +73,34 @@ type alias DownloadProgress =
     , downloadedBytes : Int
     , totalBytes : Int
     }
+
+
+type alias OsUpdateStatus =
+    { hasUpdate : Bool
+    , currentVersion : Maybe String
+    , latestRelease : Maybe ReleaseInfo
+    }
+
+
+osRepoSlug : String
+osRepoSlug =
+    "phlo-cloud/operating-system"
+
+
+osVersionDeltaText : OsUpdateStatus -> String
+osVersionDeltaText status =
+    case ( status.currentVersion, status.latestRelease ) of
+        ( Just current, Just latest ) ->
+            current ++ " → " ++ latest.tagName
+
+        ( Nothing, Just latest ) ->
+            latest.tagName
+
+        ( Just current, Nothing ) ->
+            current
+
+        ( Nothing, Nothing ) ->
+            "New OS release"
 
 
 progressPercent : DownloadProgress -> Maybe Int
