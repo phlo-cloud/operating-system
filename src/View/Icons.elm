@@ -1,13 +1,18 @@
 module View.Icons exposing
     ( arrowUpCircle
     , checkCircle
+    , chevronLeft
     , close
     , download
+    , externalOpen
     , grid
+    , info
     , moon
+    , plus
     , refresh
     , search
     , settings
+    , sparkle
     , sun
     , trash
     )
@@ -71,6 +76,46 @@ close size =
     iconBase size
         [ Svg.line [ SvgAttr.x1 "18", SvgAttr.y1 "6", SvgAttr.x2 "6", SvgAttr.y2 "18" ] []
         , Svg.line [ SvgAttr.x1 "6", SvgAttr.y1 "6", SvgAttr.x2 "18", SvgAttr.y2 "18" ] []
+        ]
+
+
+chevronLeft : Int -> Html msg
+chevronLeft size =
+    iconBase size
+        [ Svg.polyline [ SvgAttr.points "15 18 9 12 15 6" ] []
+        ]
+
+
+plus : Int -> Html msg
+plus size =
+    iconBase size
+        [ Svg.line [ SvgAttr.x1 "12", SvgAttr.y1 "5", SvgAttr.x2 "12", SvgAttr.y2 "19" ] []
+        , Svg.line [ SvgAttr.x1 "5", SvgAttr.y1 "12", SvgAttr.x2 "19", SvgAttr.y2 "12" ] []
+        ]
+
+
+sparkle : Int -> Html msg
+sparkle size =
+    iconBase size
+        [ Svg.path [ SvgAttr.d "M12 3l1.9 4.8L18.7 9.7l-4.8 1.9L12 16.4l-1.9-4.8L5.3 9.7l4.8-1.9L12 3z" ] []
+        , Svg.path [ SvgAttr.d "M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z" ] []
+        ]
+
+
+externalOpen : Int -> Html msg
+externalOpen size =
+    iconBase size
+        [ Svg.path [ SvgAttr.d "M7 17L17 7" ] []
+        , Svg.polyline [ SvgAttr.points "8 7 17 7 17 16" ] []
+        ]
+
+
+info : Int -> Html msg
+info size =
+    iconBase size
+        [ Svg.circle [ SvgAttr.cx "12", SvgAttr.cy "12", SvgAttr.r "10" ] []
+        , Svg.line [ SvgAttr.x1 "12", SvgAttr.y1 "16", SvgAttr.x2 "12", SvgAttr.y2 "12" ] []
+        , Svg.line [ SvgAttr.x1 "12", SvgAttr.y1 "8", SvgAttr.x2 "12.01", SvgAttr.y2 "8" ] []
         ]
 
 

@@ -4,14 +4,13 @@ module View.Home exposing
     )
 
 import Dict exposing (Dict)
-import Domain.RepoApp as RepoApp exposing (DownloadProgress, DownloadStage(..), RepoApp, RepoAppStatus(..))
-import Domain.RepoSlug as RepoSlug
+import Domain.ChangeOrder as ChangeOrder exposing (ChangeOrder)
+import Domain.RepoApp as RepoApp exposing (DownloadProgress, DownloadStage(..), RepoApp)
 import Domain.Settings exposing (LauncherStatus)
 import Domain.Theme exposing (ResolvedTheme(..))
-import Html exposing (Html, button, div, form, img, input, span, text)
+import Html exposing (Html, button, div, img, span, text)
 import Html.Attributes as Attr
 import Html.Events as Events
-import Set exposing (Set)
 import View.Icons as Icons
 import View.SetupChecklist as SetupChecklist
 
@@ -23,19 +22,15 @@ type alias Config msg =
     , deviceAppsCount : Int
     , updatesAvailableCount : Int
     , launcherStatus : LauncherStatus
-    , repoInput : String
-    , repoInputTouched : Bool
     , activeDownloads : Dict String DownloadProgress
-    , expandedMenus : Set String
+    , changeOrders : List ChangeOrder
     , isCheckingUpdates : Bool
-    , isAddingRepo : Bool
     , checklistDismissed : Bool
     , resolvedTheme : ResolvedTheme
     , onToggleTheme : msg
     , onDismissChecklist : msg
-    , onRepoInputChanged : String -> msg
-    , onAddRepoSubmitted : msg
-    , onUseExampleRepo : String -> msg
+    , onOpenAddRepo : msg
+    , onQuickAddExample : String -> msg
     , onCheckUpdates : msg
     , onOpenSettings : msg
     , onOpenHomeSettings : msg
@@ -43,10 +38,8 @@ type alias Config msg =
     , onOpenDeviceDrawer : msg
     , onLaunchApp : String -> msg
     , onInstallOrUpdateRepo : String -> msg
-    , onToggleMenu : String -> msg
-    , onRemoveRepo : String -> msg
-    , onOpenAppInfo : String -> msg
-    , onUninstallApp : String -> msg
+    , onOpenAppMenu : String -> msg
+    , onOpenOrderComposer : String -> msg
     }
 
 
@@ -57,8 +50,7 @@ view cfg =
         , div [ Attr.class "home-scroll" ]
             [ viewHomeSetupBanner cfg
             , viewUpdatesSummaryBanner cfg
-            , viewAddRepoCard cfg
-            , viewRepoAppsSection cfg
+            , viewSpringboardGrid cfg
             ]
         , viewSecondaryDock cfg
         ]
@@ -152,17 +144,17 @@ viewUpdatesSummaryBanner cfg =
             label : String
             label =
                 if cfg.updatesAvailableCount == 1 then
-                    "1 app update available"
+                    "1 app update ready"
 
                 else
-                    String.fromInt cfg.updatesAvailableCount ++ " app updates available"
+                    String.fromInt cfg.updatesAvailableCount ++ " app updates ready"
         in
         div [ Attr.class "banner banner-update" ]
             [ div [ Attr.class "banner-left" ]
                 [ div [ Attr.class "banner-icon" ] [ Icons.arrowUpCircle 18 ]
                 , div [ Attr.class "banner-text" ]
                     [ div [ Attr.class "banner-title" ] [ text label ]
-                    , div [ Attr.class "banner-subtitle" ] [ text "New GitHub release APKs are ready to install below" ]
+                    , div [ Attr.class "banner-subtitle" ] [ text "Tap ↑ on an app icon or hold the icon to install" ]
                     ]
                 ]
             , span [ Attr.class "pill pill-update" ]
@@ -175,118 +167,33 @@ viewUpdatesSummaryBanner cfg =
         text ""
 
 
-viewAddRepoCard : Config msg -> Html msg
-viewAddRepoCard cfg =
-    let
-        parsedInput : Result String RepoSlug.RepoSlug
-        parsedInput =
-            RepoSlug.parse cfg.repoInput
-
-        showValidationError : Bool
-        showValidationError =
-            cfg.repoInputTouched && not (String.isEmpty (String.trim cfg.repoInput)) && isErr parsedInput
-
-        canSubmit : Bool
-        canSubmit =
-            not cfg.isAddingRepo && isOk parsedInput
-
-        activeNewDownload : Maybe DownloadProgress
-        activeNewDownload =
-            if cfg.isAddingRepo then
-                case parsedInput of
-                    Ok slug ->
-                        Dict.get (String.toLower (RepoSlug.toString slug)) cfg.activeDownloads
-
-                    Err _ ->
-                        Nothing
-
-            else
-                Nothing
-    in
-    div [ Attr.class "add-repo-card" ]
-        [ div [ Attr.class "add-repo-header" ]
-            [ span [ Attr.class "section-label" ] [ text "Install from GitHub Repo" ] ]
-        , form
-            [ Attr.class "add-repo-form"
-            , Events.onSubmit cfg.onAddRepoSubmitted
-            ]
-            [ input
-                [ Attr.class
-                    (if showValidationError then
-                        "repo-input repo-input-error"
-
-                     else
-                        "repo-input"
-                    )
-                , Attr.type_ "text"
-                , Attr.placeholder "org/repo (e.g. phlo-cloud/learn-french)"
-                , Attr.value cfg.repoInput
-                , Attr.autocomplete False
-                , Attr.attribute "autocapitalize" "none"
-                , Attr.attribute "spellcheck" "false"
-                , Attr.disabled cfg.isAddingRepo
-                , Events.onInput cfg.onRepoInputChanged
-                ]
-                []
-            , button
-                [ Attr.class "btn btn-primary"
-                , Attr.type_ "submit"
-                , Attr.disabled (not canSubmit)
-                ]
-                [ Icons.download 16
-                , text
-                    (if cfg.isAddingRepo then
-                        "Installing…"
-
-                     else
-                        "Install"
-                    )
-                ]
-            ]
-        , case activeNewDownload of
-            Just progress ->
-                viewDownloadProgress progress
-
-            Nothing ->
-                case ( showValidationError, parsedInput ) of
-                    ( True, Err errMsg ) ->
-                        div [ Attr.class "input-hint input-hint-error" ] [ text errMsg ]
-
-                    _ ->
-                        div [ Attr.class "input-hint" ]
-                            [ text "Downloads and installs the newest release APK automatically." ]
-        ]
-
-
-viewRepoAppsSection : Config msg -> Html msg
-viewRepoAppsSection cfg =
-    div []
-        [ div [ Attr.class "section-row" ]
-            [ span [ Attr.class "section-label" ] [ text "Your Apps" ]
-            , span [ Attr.class "section-meta" ]
-                [ text (String.fromInt (List.length cfg.repoApps) ++ " tracked") ]
-            ]
+viewSpringboardGrid : Config msg -> Html msg
+viewSpringboardGrid cfg =
+    div [ Attr.class "springboard-section" ]
+        [ div [ Attr.class "home-app-grid" ]
+            (List.map (viewAppGridTile cfg) cfg.repoApps
+                ++ [ viewAddAppTile cfg.onOpenAddRepo ]
+            )
         , if List.isEmpty cfg.repoApps then
-            div [ Attr.class "empty-state", Attr.style "margin-top" "10px" ]
-                [ div [ Attr.class "empty-state-title" ] [ text "No repo apps installed yet" ]
-                , div [ Attr.class "empty-state-body" ]
-                    [ text "Enter any GitHub org/repo above to install its latest Android release APK and track future updates here." ]
+            div [ Attr.class "springboard-starter" ]
+                [ span [ Attr.class "springboard-hint" ]
+                    [ text "No Phlo apps yet — tap Add App or start with:" ]
                 , button
                     [ Attr.class "example-chip"
                     , Attr.type_ "button"
-                    , Events.onClick (cfg.onUseExampleRepo "phlo-cloud/learn-french")
+                    , Events.onClick (cfg.onQuickAddExample "phlo-cloud/learn-french")
                     ]
-                    [ text "Try phlo-cloud/learn-french" ]
+                    [ text "+ phlo-cloud/learn-french" ]
                 ]
 
           else
-            div [ Attr.class "repo-apps-list", Attr.style "margin-top" "10px" ]
-                (List.map (viewRepoAppCard cfg) cfg.repoApps)
+            div [ Attr.class "springboard-hint" ]
+                [ text "Hold any app for menu · Tap ✦ on an app to order a change" ]
         ]
 
 
-viewRepoAppCard : Config msg -> RepoApp -> Html msg
-viewRepoAppCard cfg app =
+viewAppGridTile : Config msg -> RepoApp -> Html msg
+viewAppGridTile cfg app =
     let
         repoKey : String
         repoKey =
@@ -304,288 +211,221 @@ viewRepoAppCard cfg app =
                             Just p
                     )
 
-        isBusy : Bool
-        isBusy =
-            maybeProgress /= Nothing
+        maybeOrder : Maybe ChangeOrder
+        maybeOrder =
+            ChangeOrder.activeForRepo app.repo cfg.changeOrders
 
-        menuOpen : Bool
-        menuOpen =
-            Set.member repoKey cfg.expandedMenus
+        orderInFlight : Bool
+        orderInFlight =
+            case maybeOrder of
+                Just order ->
+                    ChangeOrder.isInFlight order.stage
 
-        cardClass : String
-        cardClass =
-            if app.hasUpdate then
-                "repo-card repo-card-update"
+                Nothing ->
+                    False
 
-            else
-                "repo-card"
-    in
-    div [ Attr.class cardClass ]
-        [ div [ Attr.class "repo-card-top" ]
-            [ viewAppAvatar app.displayName app.iconDataUrl
-            , div [ Attr.class "repo-card-info" ]
-                [ div [ Attr.class "repo-title-row" ]
-                    [ span [ Attr.class "repo-name" ] [ text app.displayName ] ]
-                , div [ Attr.class "repo-slug" ] [ text app.repo ]
-                , viewStatusPill app
-                ]
-            , button
-                [ Attr.class "icon-btn"
-                , Attr.type_ "button"
-                , Attr.title "More options"
-                , Attr.attribute "aria-label" "More options"
-                , Events.onClick (cfg.onToggleMenu repoKey)
-                ]
-                [ text "⋯" ]
-            ]
-        , if app.hasUpdate then
-            viewUpdateCallout cfg app isBusy
-
-          else
-            text ""
-        , case maybeProgress of
-            Just progress ->
-                viewDownloadProgress progress
-
-            Nothing ->
-                text ""
-        , case app.lastCheckError of
-            Just err ->
-                div [ Attr.class "error-inline" ] [ text err ]
-
-            Nothing ->
-                text ""
-        , viewCardActions cfg app isBusy
-        , if menuOpen then
-            viewCardMenu cfg app
-
-          else
-            text ""
-        ]
-
-
-viewAppAvatar : String -> Maybe String -> Html msg
-viewAppAvatar label maybeIcon =
-    div [ Attr.class "app-avatar" ]
-        [ case maybeIcon of
-            Just dataUrl ->
-                img [ Attr.src dataUrl, Attr.alt label ] []
-
-            Nothing ->
-                text (RepoApp.initialMonogram label)
-        ]
-
-
-viewStatusPill : RepoApp -> Html msg
-viewStatusPill app =
-    case app.status of
-        UpdateAvailable ->
-            span [ Attr.class "pill pill-update" ]
-                [ span [ Attr.class "pulse-dot" ] []
-                , text ("Update: " ++ RepoApp.versionDeltaText app)
-                ]
-
-        InstalledUpToDate ->
-            let
-                ver : String
-                ver =
-                    Maybe.withDefault "Installed" app.installedReleaseTag
-            in
-            span [ Attr.class "pill pill-ok" ]
-                [ Icons.checkCircle 12
-                , text (ver ++ " · Up to date")
-                ]
-
-        AwaitingConfirmation ->
-            let
-                tag : String
-                tag =
-                    Maybe.withDefault "new release" app.pendingReleaseTag
-            in
-            span [ Attr.class "pill pill-pending" ]
-                [ text ("Confirm " ++ tag ++ " in Android") ]
-
-        NotInstalled ->
-            let
-                tagText : String
-                tagText =
-                    app.latestRelease
-                        |> Maybe.map (\r -> "Latest " ++ r.tagName ++ " · Not installed")
-                        |> Maybe.withDefault "Not installed"
-            in
-            span [ Attr.class "pill pill-muted" ] [ text tagText ]
-
-
-viewUpdateCallout : Config msg -> RepoApp -> Bool -> Html msg
-viewUpdateCallout cfg app isBusy =
-    div [ Attr.class "update-callout" ]
-        [ div [ Attr.class "update-callout-meta" ]
-            [ div [ Attr.class "update-callout-title" ]
-                [ Icons.arrowUpCircle 14
-                , text "New release ready"
-                ]
-            , div [ Attr.class "update-callout-versions" ]
-                [ text (RepoApp.versionDeltaText app) ]
-            ]
-        , button
-            [ Attr.class "btn btn-sm btn-update"
-            , Attr.type_ "button"
-            , Attr.disabled isBusy
-            , Events.onClick (cfg.onInstallOrUpdateRepo app.repo)
-            ]
-            [ text
-                (if isBusy then
-                    "Updating…"
-
-                 else
-                    "Update Now"
-                )
-            ]
-        ]
-
-
-viewDownloadProgress : DownloadProgress -> Html msg
-viewDownloadProgress progress =
-    let
-        sizeText : String
-        sizeText =
-            if progress.stage == Downloading && progress.totalBytes > 0 then
-                let
-                    percentText : String
-                    percentText =
-                        case RepoApp.progressPercent progress of
-                            Just pct ->
-                                String.fromInt pct ++ "%"
-
-                            Nothing ->
-                                ""
-                in
-                RepoApp.formatBytes progress.downloadedBytes
-                    ++ " / "
-                    ++ RepoApp.formatBytes progress.totalBytes
-                    ++ " ("
-                    ++ percentText
-                    ++ ")"
-
-            else
-                ""
-    in
-    div [ Attr.class "progress-wrap" ]
-        [ div [ Attr.class "progress-header" ]
-            [ span [] [ text (RepoApp.stageLabel progress.stage) ]
-            , span [] [ text sizeText ]
-            ]
-        , div [ Attr.class "progress-track" ]
-            [ case ( progress.stage, RepoApp.progressPercent progress ) of
-                ( Downloading, Just pct ) ->
-                    div
-                        [ Attr.class "progress-fill"
-                        , Attr.style "width" (String.fromInt pct ++ "%")
-                        ]
-                        []
-
-                _ ->
-                    div [ Attr.class "progress-fill progress-fill-indeterminate" ] []
-            ]
-        ]
-
-
-viewCardActions : Config msg -> RepoApp -> Bool -> Html msg
-viewCardActions cfg app isBusy =
-    let
-        primaryAction : Html msg
-        primaryAction =
+        primaryTapMsg : msg
+        primaryTapMsg =
             case ( app.isInstalled, app.packageName ) of
                 ( True, Just pkg ) ->
-                    button
-                        [ Attr.class
-                            (if app.hasUpdate then
-                                "btn btn-sm btn-secondary btn-grow"
-
-                             else
-                                "btn btn-sm btn-primary btn-grow"
-                            )
-                        , Attr.type_ "button"
-                        , Events.onClick (cfg.onLaunchApp pkg)
-                        ]
-                        [ text "Open" ]
+                    cfg.onLaunchApp pkg
 
                 _ ->
-                    button
-                        [ Attr.class "btn btn-sm btn-primary btn-grow"
-                        , Attr.type_ "button"
-                        , Attr.disabled isBusy
-                        , Events.onClick (cfg.onInstallOrUpdateRepo app.repo)
-                        ]
-                        [ Icons.download 14
-                        , text "Install Latest APK"
-                        ]
+                    if maybeProgress /= Nothing then
+                        cfg.onOpenAppMenu app.repo
+
+                    else
+                        cfg.onInstallOrUpdateRepo app.repo
+
+        squircleClass : String
+        squircleClass =
+            if orderInFlight then
+                "home-squircle home-squircle--building"
+
+            else if app.hasUpdate then
+                "home-squircle home-squircle--update"
+
+            else if not app.isInstalled then
+                "home-squircle home-squircle--uninstalled"
+
+            else
+                "home-squircle"
+
+        orderBadgeClass : String
+        orderBadgeClass =
+            case maybeOrder of
+                Just order ->
+                    if ChangeOrder.isInFlight order.stage then
+                        "home-badge home-badge--order home-badge--order-busy"
+
+                    else
+                        "home-badge home-badge--order home-badge--order-ready"
+
+                Nothing ->
+                    "home-badge home-badge--order"
     in
-    div [ Attr.class "repo-card-actions" ]
-        [ primaryAction ]
+    div [ Attr.class "home-app-cell" ]
+        [ div [ Attr.class "home-squircle-stage" ]
+            [ button
+                [ Attr.class squircleClass
+                , Attr.type_ "button"
+                , Attr.attribute "data-longpress-repo" app.repo
+                , Attr.title (app.displayName ++ " — tap to open, hold for actions")
+                , Attr.attribute "aria-label" (app.displayName ++ " — tap to open, hold for actions")
+                , Events.onClick primaryTapMsg
+                ]
+                [ case app.iconDataUrl of
+                    Just dataUrl ->
+                        img [ Attr.src dataUrl, Attr.alt app.displayName ] []
 
+                    Nothing ->
+                        span [ Attr.class "home-squircle-monogram" ]
+                            [ text (RepoApp.initialMonogram app.displayName) ]
+                , case maybeProgress of
+                    Just progress ->
+                        viewSquircleDownloadOverlay progress
 
-viewCardMenu : Config msg -> RepoApp -> Html msg
-viewCardMenu cfg app =
-    div [ Attr.class "repo-card-actions" ]
-        [ case app.packageName of
-            Just pkg ->
+                    Nothing ->
+                        text ""
+                ]
+            , if app.hasUpdate then
                 button
-                    [ Attr.class "btn btn-sm btn-secondary"
+                    [ Attr.class "home-badge home-badge--update"
                     , Attr.type_ "button"
-                    , Events.onClick (cfg.onOpenAppInfo pkg)
+                    , Attr.title ("Update " ++ app.displayName)
+                    , Attr.attribute "aria-label" ("Update " ++ app.displayName)
+                    , Events.onClick (cfg.onInstallOrUpdateRepo app.repo)
                     ]
-                    [ text "App Info" ]
+                    [ text "↑" ]
 
-            Nothing ->
+              else
                 text ""
-        , case ( app.isInstalled, app.packageName ) of
-            ( True, Just pkg ) ->
-                button
-                    [ Attr.class "btn btn-sm btn-danger"
-                    , Attr.type_ "button"
-                    , Events.onClick (cfg.onUninstallApp pkg)
-                    ]
-                    [ text "Uninstall" ]
-
-            _ ->
-                text ""
+            , button
+                [ Attr.class orderBadgeClass
+                , Attr.type_ "button"
+                , Attr.title ("Order a change to " ++ app.displayName)
+                , Attr.attribute "aria-label" ("Order a change to " ++ app.displayName)
+                , Events.onClick (cfg.onOpenOrderComposer app.repo)
+                ]
+                [ Icons.sparkle 11 ]
+            ]
         , button
-            [ Attr.class "btn btn-sm btn-danger"
+            [ Attr.class "home-app-label-btn"
             , Attr.type_ "button"
-            , Events.onClick (cfg.onRemoveRepo app.repo)
+            , Events.onClick (cfg.onOpenAppMenu app.repo)
             ]
-            [ Icons.trash 13
-            , text "Untrack"
+            [ span [ Attr.class "home-app-label" ] [ text app.displayName ]
+            , viewSubLabel app maybeProgress maybeOrder
             ]
+        ]
+
+
+viewSquircleDownloadOverlay : DownloadProgress -> Html msg
+viewSquircleDownloadOverlay progress =
+    let
+        pctLabel : String
+        pctLabel =
+            case RepoApp.progressPercent progress of
+                Just pct ->
+                    String.fromInt pct ++ "%"
+
+                Nothing ->
+                    "…"
+    in
+    div [ Attr.class "home-squircle-dl" ]
+        [ span [ Attr.class "home-squircle-dl-pct" ] [ text pctLabel ] ]
+
+
+viewSubLabel : RepoApp -> Maybe DownloadProgress -> Maybe ChangeOrder -> Html msg
+viewSubLabel app maybeProgress maybeOrder =
+    case maybeProgress of
+        Just progress ->
+            let
+                shortStage : String
+                shortStage =
+                    case progress.stage of
+                        FetchingRelease ->
+                            "Fetching…"
+
+                        Downloading ->
+                            "Downloading…"
+
+                        Inspecting ->
+                            "Verifying…"
+
+                        Idle ->
+                            ""
+            in
+            span [ Attr.class "home-app-sublabel home-app-sublabel--active" ] [ text shortStage ]
+
+        Nothing ->
+            case maybeOrder of
+                Just order ->
+                    span
+                        [ Attr.class
+                            (if ChangeOrder.isInFlight order.stage then
+                                "home-app-sublabel home-app-sublabel--order"
+
+                             else
+                                "home-app-sublabel home-app-sublabel--ready"
+                            )
+                        ]
+                        [ text (ChangeOrder.stageShortLabel order.stage) ]
+
+                Nothing ->
+                    if app.hasUpdate then
+                        span [ Attr.class "home-app-sublabel home-app-sublabel--update" ] [ text "Update ready" ]
+
+                    else if not app.isInstalled then
+                        span [ Attr.class "home-app-sublabel" ] [ text "Tap to install" ]
+
+                    else
+                        text ""
+
+
+viewAddAppTile : msg -> Html msg
+viewAddAppTile onOpenAdd =
+    div [ Attr.class "home-app-cell" ]
+        [ div [ Attr.class "home-squircle-stage" ]
+            [ button
+                [ Attr.class "home-squircle home-squircle--add"
+                , Attr.type_ "button"
+                , Attr.title "Add app from GitHub"
+                , Attr.attribute "aria-label" "Add app from GitHub"
+                , Events.onClick onOpenAdd
+                ]
+                [ Icons.plus 24 ]
+            ]
+        , button
+            [ Attr.class "home-app-label-btn"
+            , Attr.type_ "button"
+            , Events.onClick onOpenAdd
+            ]
+            [ span [ Attr.class "home-app-label home-app-label--muted" ] [ text "Add App" ] ]
         ]
 
 
 viewSecondaryDock : Config msg -> Html msg
 viewSecondaryDock cfg =
     div [ Attr.class "dock-wrap" ]
-        [ button
-            [ Attr.class "dock-btn"
-            , Attr.type_ "button"
-            , Events.onClick cfg.onOpenDeviceDrawer
-            ]
-            [ Icons.grid 17
-            , span [] [ text "All Device Apps" ]
-            , span [ Attr.class "dock-count" ] [ text (String.fromInt cfg.deviceAppsCount) ]
+        [ div [ Attr.class "ios-dock-pill" ]
+            [ button
+                [ Attr.class "dock-action-btn"
+                , Attr.type_ "button"
+                , Events.onClick cfg.onOpenAddRepo
+                ]
+                [ Icons.plus 17
+                , span [] [ text "Add Repo" ]
+                ]
+            , div [ Attr.class "dock-divider" ] []
+            , button
+                [ Attr.class "dock-action-btn"
+                , Attr.type_ "button"
+                , Events.onClick cfg.onOpenDeviceDrawer
+                ]
+                [ Icons.grid 17
+                , span [] [ text "All Apps" ]
+                , span [ Attr.class "dock-count" ] [ text (String.fromInt cfg.deviceAppsCount) ]
+                ]
             ]
         ]
-
-
-isOk : Result e a -> Bool
-isOk res =
-    case res of
-        Ok _ ->
-            True
-
-        Err _ ->
-            False
-
-
-isErr : Result e a -> Bool
-isErr res =
-    not (isOk res)

@@ -1342,3 +1342,779 @@ input {
   padding: 4px;
   display: flex;
 }
+
+
+/* ==========================================================================
+   iPhone SpringBoard App Grid + Haptic Touch App Menu + Mocked Order Flow
+   ========================================================================== */
+
+.springboard-section {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-top: 6px;
+}
+
+.home-app-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 22px 10px;
+  padding: 6px 2px;
+  align-items: start;
+}
+
+.home-app-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.home-squircle-stage {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.home-squircle {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-avatar);
+  color: var(--avatar-ink);
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  transition: transform 0.16s var(--ease-organic), box-shadow 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
+}
+
+:root[data-theme="light"] .home-squircle {
+  box-shadow: 0 10px 22px -10px rgba(15, 36, 26, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.home-squircle:active {
+  transform: scale(0.91);
+}
+
+.home-squircle img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+
+.home-squircle-monogram {
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  pointer-events: none;
+}
+
+.home-squircle--uninstalled {
+  opacity: 0.78;
+  border-style: dashed;
+}
+
+.home-squircle--update {
+  border-color: var(--update-border);
+  box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(245, 165, 36, 0.28);
+}
+
+.home-squircle--building {
+  border-color: var(--success);
+  animation: orderHalo 2s ease-in-out infinite;
+}
+
+@keyframes orderHalo {
+  0%, 100% {
+    box-shadow: 0 10px 24px -10px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(141, 214, 181, 0.2);
+  }
+  50% {
+    box-shadow: 0 10px 26px -8px rgba(0, 0, 0, 0.6), 0 0 0 5px rgba(141, 214, 181, 0.44);
+  }
+}
+
+.home-squircle--add {
+  background: var(--bg-elevated);
+  border: 1px dashed var(--border-strong);
+  color: var(--text-secondary);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.home-squircle--add:hover,
+.home-squircle--add:active {
+  color: var(--text);
+  border-style: solid;
+  background: var(--bg-card-hover);
+}
+
+/* In-squircle radial/frosted download overlay */
+.home-squircle-dl {
+  position: absolute;
+  inset: 0;
+  background: rgba(3, 6, 5, 0.68);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.home-squircle-dl-pct {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: #eef3f0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Corner Micro-Badges on App Squircles */
+.home-badge {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2;
+  transition: transform 0.15s var(--ease-organic), background 0.16s ease, border-color 0.16s ease;
+}
+
+.home-badge:active {
+  transform: scale(0.88);
+}
+
+.home-badge--update {
+  top: -5px;
+  right: -5px;
+  background: var(--update);
+  color: var(--update-ink);
+  border: 2px solid var(--bg);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+
+.home-badge--order {
+  bottom: -4px;
+  right: -4px;
+  background: var(--bg-sheet);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+}
+
+.home-badge--order:hover {
+  color: var(--text);
+  background: var(--bg-card-hover);
+}
+
+.home-badge--order-busy {
+  background: var(--success);
+  color: #05160e;
+  border-color: var(--bg);
+}
+
+.home-badge--order-ready {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--bg);
+}
+
+/* App Labels beneath Squircles */
+.home-app-label-btn {
+  border: none;
+  background: transparent;
+  padding: 0 2px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  cursor: pointer;
+}
+
+.home-app-label {
+  font-size: 0.76rem;
+  font-weight: 450;
+  line-height: 1.2;
+  color: var(--text);
+  max-width: 78px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+
+.home-app-label--muted {
+  color: var(--text-secondary);
+}
+
+.home-app-sublabel {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  line-height: 1.15;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.home-app-sublabel--active {
+  color: var(--text-secondary);
+}
+
+.home-app-sublabel--order {
+  color: var(--success);
+}
+
+.home-app-sublabel--ready {
+  color: var(--accent);
+}
+
+.home-app-sublabel--update {
+  color: var(--update-strong);
+}
+
+.springboard-starter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 12px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border);
+  background: var(--bg-empty);
+  text-align: center;
+}
+
+.springboard-hint {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* iPhone-style Frosted Bottom Dock */
+.ios-dock-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 24px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-dock-btn);
+  backdrop-filter: blur(22px) saturate(1.3);
+  -webkit-backdrop-filter: blur(22px) saturate(1.3);
+  box-shadow: var(--shadow-lg);
+}
+
+.dock-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 18px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.12s var(--ease-organic);
+}
+
+.dock-action-btn:hover,
+.dock-action-btn:active {
+  background: var(--bg-tile-active);
+}
+
+.dock-action-btn:active {
+  transform: scale(0.96);
+}
+
+.dock-divider {
+  width: 1px;
+  height: 22px;
+  background: var(--border);
+}
+
+/* Shared Scrim for Popover and Sheets */
+.overlay-scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: default;
+}
+
+.modal-sheet-elevated {
+  position: relative;
+  z-index: 2;
+}
+
+/* iOS Haptic Touch App Popover */
+.ios-popover-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 32;
+  background: var(--bg-backdrop);
+  backdrop-filter: blur(22px) saturate(1.25);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(var(--safe-top) + 16px) 20px calc(var(--safe-bottom) + 20px);
+  animation: fadeBackdrop 0.18s var(--ease-organic);
+}
+
+@keyframes fadeBackdrop {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.ios-popover-stack {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 360px;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: popSpring 0.24s var(--ease-organic);
+}
+
+@keyframes popSpring {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.ios-lifted-app {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+}
+
+.ios-lifted-squircle {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--bg-avatar);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--avatar-ink);
+}
+
+.ios-lifted-squircle img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ios-lifted-monogram {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.ios-lifted-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ios-lifted-name {
+  font-size: 1.02rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ios-lifted-repo {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ios-menu-card {
+  background: var(--bg-sheet);
+  border: 1px solid var(--border-strong);
+  border-radius: 22px;
+  box-shadow: var(--shadow-lg);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+}
+
+/* Primary "Order a change" Hero Row inside App Menu */
+.ios-order-hero-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--border-strong);
+  background: linear-gradient(135deg, var(--accent-soft), var(--bg-card));
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s var(--ease-organic), border-color 0.16s ease, background 0.16s ease;
+}
+
+.ios-order-hero-btn:hover,
+.ios-order-hero-btn:active {
+  border-color: var(--accent);
+}
+
+.ios-order-hero-btn:active {
+  transform: scale(0.98);
+}
+
+.ios-order-hero-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ios-order-hero-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ios-order-hero-title {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ios-order-hero-sub {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.ios-order-hero-arrow {
+  font-size: 1.2rem;
+  color: var(--text-muted);
+  line-height: 1;
+}
+
+.ios-menu-section {
+  padding: 4px 6px;
+}
+
+/* Grouped iOS Quick Action Rows */
+.ios-action-group {
+  display: flex;
+  flex-direction: column;
+  border-radius: 15px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.ios-action-row {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 450;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.ios-action-row:last-child {
+  border-bottom: none;
+}
+
+.ios-action-row:hover,
+.ios-action-row:active {
+  background: var(--bg-tile-active);
+}
+
+.ios-action-row:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ios-action-icon {
+  color: var(--text-secondary);
+  display: inline-flex;
+}
+
+.ios-action-row--update {
+  color: var(--update-strong);
+  font-weight: 600;
+}
+
+.ios-action-row--update .ios-action-icon {
+  color: var(--update-strong);
+}
+
+.ios-action-row--primary {
+  font-weight: 600;
+}
+
+.ios-action-row--danger {
+  color: var(--danger);
+}
+
+.ios-action-row--danger .ios-action-icon {
+  color: var(--danger);
+}
+
+/* Inline Order Composer inside App Popover */
+.ios-composer-card {
+  padding: 14px;
+  gap: 12px;
+}
+
+.ios-composer-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ios-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-btn-secondary);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.ios-back-btn:hover,
+.ios-back-btn:active {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.ios-composer-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ios-composer-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.ios-composer-textarea {
+  width: 100%;
+  min-height: 84px;
+  padding: 11px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  resize: none;
+  outline: none;
+  user-select: text;
+}
+
+.ios-composer-textarea::placeholder {
+  color: var(--text-muted);
+}
+
+.ios-composer-textarea:focus {
+  border-color: var(--accent);
+}
+
+.ios-suggestion-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ios-suggestion-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-btn-secondary);
+  color: var(--text-secondary);
+  font-size: 0.73rem;
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.ios-suggestion-chip:hover,
+.ios-suggestion-chip:active {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--bg-card-hover);
+}
+
+.ios-submit-order-btn {
+  width: 100%;
+}
+
+/* Mocked Order Live Pipeline Cards */
+.ios-orders-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.order-status-card {
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.order-status-card--active {
+  border-color: rgba(141, 214, 181, 0.4);
+  background: var(--success-bg);
+}
+
+.order-status-card--ready {
+  border-color: var(--border-strong);
+}
+
+.order-status-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.order-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--success);
+}
+
+.order-pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  animation: pulse 1.6s infinite;
+}
+
+.order-dismiss-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 3px;
+  display: inline-flex;
+  cursor: pointer;
+}
+
+.order-dismiss-btn:hover {
+  color: var(--text);
+}
+
+.order-status-prompt {
+  font-size: 0.82rem;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.order-steps-bar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.order-step-seg {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--bg-progress-track);
+  transition: background 0.25s ease;
+}
+
+.order-step-seg--on {
+  background: var(--success);
+}
+
+.order-status-detail {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--text-secondary);
+}

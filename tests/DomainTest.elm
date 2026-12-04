@@ -1,5 +1,6 @@
 module DomainTest exposing (suite)
 
+import Domain.ChangeOrder as ChangeOrder exposing (ChangeOrder, OrderStage(..))
 import Domain.DeviceApp as DeviceApp
 import Domain.RepoApp as RepoApp
 import Domain.RepoSlug as RepoSlug
@@ -40,7 +41,7 @@ suite =
             , test "computes download percent" <|
                 \_ ->
                     RepoApp.progressPercent
-                        { repo = "madsbuch/learn-polish"
+                        { repo = "phlo-cloud/learn-french"
                         , stage = RepoApp.Downloading
                         , downloadedBytes = 250
                         , totalBytes = 1000
@@ -81,6 +82,41 @@ suite =
                     , Theme.toggle Theme.Light
                     )
                         |> Expect.equal ( Theme.LightTheme, Theme.DarkTheme )
+            ]
+        , describe "ChangeOrder mock flow"
+            [ test "progresses through Queued -> Coding -> BuildingApk -> OrderReady" <|
+                \_ ->
+                    [ ChangeOrder.stageAt 1000 2000
+                    , ChangeOrder.stageAt 1000 5000
+                    , ChangeOrder.stageAt 1000 10000
+                    , ChangeOrder.stageAt 1000 15000
+                    ]
+                        |> Expect.equal [ Queued, Coding, BuildingApk, OrderReady ]
+            , test "advanceAll detects newly completed orders once" <|
+                \_ ->
+                    let
+                        initial : ChangeOrder
+                        initial =
+                            { id = 1
+                            , repo = "phlo-cloud/learn-french"
+                            , prompt = "Make cards larger"
+                            , createdAtMs = 1000
+                            , stage = BuildingApk
+                            }
+
+                        firstTick : { orders : List ChangeOrder, newlyReady : List ChangeOrder }
+                        firstTick =
+                            ChangeOrder.advanceAll 15000 [ initial ]
+
+                        secondTick : { orders : List ChangeOrder, newlyReady : List ChangeOrder }
+                        secondTick =
+                            ChangeOrder.advanceAll 16000 firstTick.orders
+                    in
+                    ( List.length firstTick.newlyReady
+                    , List.length secondTick.newlyReady
+                    , ChangeOrder.hasAnyInFlight firstTick.orders
+                    )
+                        |> Expect.equal ( 1, 0, False )
             ]
         ]
 

@@ -173,5 +173,109 @@
     });
   }
 
+  function setupLongPressGesture() {
+    const HOLD_MS = 420;
+    const MOVE_TOLERANCE_PX = 10;
+    let timerId = null;
+    let startX = 0;
+    let startY = 0;
+    let suppressClickUntil = 0;
+
+    function clearHold() {
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
+      }
+    }
+
+    function findRepoTarget(node) {
+      if (!node || typeof node.closest !== "function") {
+        return null;
+      }
+      return node.closest("[data-longpress-repo]");
+    }
+
+    function triggerLongPress(repo) {
+      suppressClickUntil = Date.now() + 650;
+      if (navigator.vibrate) {
+        try {
+          navigator.vibrate(14);
+        } catch (_) {
+          // Ignore vibration restrictions
+        }
+      }
+      sendToElm("appLongPressed", { repo });
+    }
+
+    document.addEventListener(
+      "pointerdown",
+      function (event) {
+        if (event.button !== undefined && event.button !== 0) {
+          return;
+        }
+        const target = findRepoTarget(event.target);
+        if (!target) {
+          return;
+        }
+        const repo = target.getAttribute("data-longpress-repo");
+        if (!repo) {
+          return;
+        }
+        clearHold();
+        startX = event.clientX;
+        startY = event.clientY;
+        timerId = window.setTimeout(function () {
+          timerId = null;
+          triggerLongPress(repo);
+        }, HOLD_MS);
+      },
+      { passive: true }
+    );
+
+    document.addEventListener(
+      "pointermove",
+      function (event) {
+        if (timerId === null) {
+          return;
+        }
+        const dx = event.clientX - startX;
+        const dy = event.clientY - startY;
+        if (dx * dx + dy * dy > MOVE_TOLERANCE_PX * MOVE_TOLERANCE_PX) {
+          clearHold();
+        }
+      },
+      { passive: true }
+    );
+
+    document.addEventListener("pointerup", clearHold, { passive: true });
+    document.addEventListener("pointercancel", clearHold, { passive: true });
+
+    document.addEventListener(
+      "click",
+      function (event) {
+        if (Date.now() < suppressClickUntil && findRepoTarget(event.target)) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      },
+      true
+    );
+
+    document.addEventListener("contextmenu", function (event) {
+      const target = findRepoTarget(event.target);
+      if (!target) {
+        return;
+      }
+      const repo = target.getAttribute("data-longpress-repo");
+      if (!repo) {
+        return;
+      }
+      event.preventDefault();
+      clearHold();
+      triggerLongPress(repo);
+    });
+  }
+
+  setupLongPressGesture();
   setupEventListeners();
 })();

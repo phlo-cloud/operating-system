@@ -3,6 +3,7 @@ module Main exposing (Flags, Model, Msg, Overlay, Toast, ToastKind, main)
 import Browser
 import Codec exposing (BackendEvent(..), OsSnapshot)
 import Dict exposing (Dict)
+import Domain.ChangeOrder as ChangeOrder exposing (ChangeOrder, OrderStage(..))
 import Domain.DeviceApp exposing (DeviceApp)
 import Domain.RepoApp exposing (DownloadProgress, DownloadStage(..), RepoApp)
 import Domain.RepoSlug as RepoSlug
@@ -13,8 +14,8 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode
 import Ports
-import Set exposing (Set)
 import Time
+import View.AppMenuModal as AppMenuModal exposing (PopoverMode(..))
 import View.DeviceDrawer as DeviceDrawer
 import View.Home as Home
 import View.Icons as Icons
@@ -34,6 +35,8 @@ type Overlay
     = NoOverlay
     | DeviceDrawerOverlay
     | SettingsOverlay
+    | AddRepoOverlay
+    | AppPopoverOverlay String PopoverMode
 
 
 type ToastKind
@@ -61,7 +64,9 @@ type alias Model =
     , tokenInput : String
     , overlay : Overlay
     , activeDownloads : Dict String DownloadProgress
-    , expandedMenus : Set String
+    , changeOrders : List ChangeOrder
+    , orderDraft : String
+    , nextOrderId : Int
     , isCheckingUpdates : Bool
     , isAddingRepo : Bool
     , themePreference : ThemePreference
@@ -74,10 +79,20 @@ type alias Model =
 
 type Msg
     = Tick Time.Posix
+    | OrderProgressTick Time.Posix
     | BackendMessage Decode.Value
+    | OpenAddRepoOverlay
+    | QuickAddExampleRepo String
     | RepoInputChanged String
     | AddRepoSubmitted
     | UseExampleRepo String
+    | OpenAppMenu String
+    | OpenOrderComposer String
+    | SwitchPopoverMode PopoverMode
+    | OrderDraftChanged String
+    | UseOrderSuggestion String
+    | SubmitMockOrder
+    | DismissMockOrder Int
     | CheckUpdatesClicked
     | OpenDeviceDrawer
     | CloseOverlay
@@ -90,7 +105,6 @@ type Msg
     | ClearTokenClicked
     | LaunchAppClicked String
     | InstallOrUpdateRepoClicked String
-    | ToggleMenuClicked String
     | RemoveRepoClicked String
     | OpenAppInfoClicked String
     | UninstallAppClicked String
@@ -134,7 +148,9 @@ init flags =
             , tokenInput = ""
             , overlay = NoOverlay
             , activeDownloads = Dict.empty
-            , expandedMenus = Set.empty
+            , changeOrders = []
+            , orderDraft = ""
+            , nextOrderId = 1
             , isCheckingUpdates = True
             , isAddingRepo = False
             , themePreference = Theme.parsePreference flags.themePreference
@@ -153,9 +169,14 @@ init flags =
 
 
 subscriptions : Model -> Sub Msg
-subscriptions _ =
+subscriptions model =
     Sub.batch
         [ Time.every 15000 Tick
+        , if ChangeOrder.hasAnyInFlight model.changeOrders then
+            Time.every 1000 OrderProgressTick
+
+          else
+            Sub.none
         , Ports.onBackendMessage BackendMessage
         ]
 
@@ -164,7 +185,10 @@ update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         Tick newTime ->
-            ( { model | now = newTime }, Cmd.none )
+            ( advanceOrdersWithTime newTime model, Cmd.none )
+
+        OrderProgressTick newTime ->
+            ( advanceOrdersWithTime newTime model, Cmd.none )
 
         BackendMessage rawValue ->
             case Decode.decodeValue Codec.decodeBackendEvent rawValue of
@@ -181,6 +205,18 @@ update msg model =
                       }
                     , Cmd.none
                     )
+
+        OpenAddRepoOverlay ->
+            ( { model | overlay = AddRepoOverlay }, Cmd.none )
+
+        QuickAddExampleRepo example ->
+            ( { model
+                | overlay = AddRepoOverlay
+                , repoInput = example
+                , repoInputTouched = True
+              }
+            , Cmd.none
+            )
 
         RepoInputChanged value ->
             ( { model
@@ -225,6 +261,99 @@ update msg model =
                       }
                     , Cmd.none
                     )
+
+        OpenAppMenu repo ->
+            ( { model
+                | overlay = AppPopoverOverlay repo QuickMenuMode
+              }
+            , Cmd.none
+            )
+
+        OpenOrderComposer repo ->
+            let
+                nextDraft : String
+                nextDraft =
+                    case model.overlay of
+                        AppPopoverOverlay prevRepo _ ->
+                            if String.toLower prevRepo == String.toLower repo then
+                                model.orderDraft
+
+                            else
+                                ""
+
+                        _ ->
+                            ""
+            in
+            ( { model
+                | overlay = AppPopoverOverlay repo OrderComposerMode
+                , orderDraft = nextDraft
+              }
+            , Cmd.none
+            )
+
+        SwitchPopoverMode nextMode ->
+            case model.overlay of
+                AppPopoverOverlay repo _ ->
+                    ( { model | overlay = AppPopoverOverlay repo nextMode }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        OrderDraftChanged draft ->
+            ( { model | orderDraft = draft }, Cmd.none )
+
+        UseOrderSuggestion suggestion ->
+            ( { model | orderDraft = suggestion }, Cmd.none )
+
+        SubmitMockOrder ->
+            case model.overlay of
+                AppPopoverOverlay repo _ ->
+                    let
+                        trimmed : String
+                        trimmed =
+                            String.trim model.orderDraft
+                    in
+                    if String.isEmpty trimmed then
+                        ( model, Cmd.none )
+
+                    else
+                        let
+                            newOrder : ChangeOrder
+                            newOrder =
+                                { id = model.nextOrderId
+                                , repo = repo
+                                , prompt = trimmed
+                                , createdAtMs = Time.posixToMillis model.now
+                                , stage = Queued
+                                }
+
+                            appLabel : String
+                            appLabel =
+                                findAppDisplayName repo model.repoApps
+                        in
+                        ( { model
+                            | changeOrders = newOrder :: model.changeOrders
+                            , orderDraft = ""
+                            , nextOrderId = model.nextOrderId + 1
+                            , overlay = AppPopoverOverlay repo QuickMenuMode
+                            , toast =
+                                Just
+                                    { kind = InfoToast
+                                    , message = "✦ Order queued for " ++ appLabel
+                                    }
+                          }
+                        , Cmd.none
+                        )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        DismissMockOrder orderId ->
+            ( { model
+                | changeOrders = List.filter (\order -> order.id /= orderId) model.changeOrders
+              }
+            , Cmd.none
+            )
 
         CheckUpdatesClicked ->
             let
@@ -316,24 +445,33 @@ update msg model =
             , Ports.installOrUpdateRepoApp reqId repo
             )
 
-        ToggleMenuClicked repoKey ->
-            ( { model | expandedMenus = toggleSetMember repoKey model.expandedMenus }, Cmd.none )
-
         RemoveRepoClicked repo ->
+            let
+                key : String
+                key =
+                    String.toLower repo
+            in
             ( { model
                 | nextReqId = model.nextReqId + 1
-                , expandedMenus = Set.remove (String.toLower repo) model.expandedMenus
+                , overlay = NoOverlay
+                , changeOrders = List.filter (\order -> String.toLower order.repo /= key) model.changeOrders
               }
             , Ports.removeRepoApp ("remove-" ++ String.fromInt model.nextReqId) repo
             )
 
         OpenAppInfoClicked packageName ->
-            ( { model | nextReqId = model.nextReqId + 1 }
+            ( { model
+                | overlay = NoOverlay
+                , nextReqId = model.nextReqId + 1
+              }
             , Ports.openAppInfo ("info-" ++ String.fromInt model.nextReqId) packageName
             )
 
         UninstallAppClicked packageName ->
-            ( { model | nextReqId = model.nextReqId + 1 }
+            ( { model
+                | overlay = NoOverlay
+                , nextReqId = model.nextReqId + 1
+              }
             , Ports.uninstallApp ("uninstall-" ++ String.fromInt model.nextReqId) packageName
             )
 
@@ -378,6 +516,58 @@ update msg model =
             ( { model | toast = Nothing }, Cmd.none )
 
 
+advanceOrdersWithTime : Time.Posix -> Model -> Model
+advanceOrdersWithTime newTime model =
+    let
+        advanced : { orders : List ChangeOrder, newlyReady : List ChangeOrder }
+        advanced =
+            ChangeOrder.advanceAll (Time.posixToMillis newTime) model.changeOrders
+
+        readyToast : Maybe Toast
+        readyToast =
+            case advanced.newlyReady of
+                firstReady :: _ ->
+                    Just
+                        { kind = InfoToast
+                        , message = "✦ Change ready for " ++ findAppDisplayName firstReady.repo model.repoApps ++ " (mocked)"
+                        }
+
+                [] ->
+                    model.toast
+    in
+    { model
+        | now = newTime
+        , changeOrders = advanced.orders
+        , toast = readyToast
+    }
+
+
+findAppDisplayName : String -> List RepoApp -> String
+findAppDisplayName repo apps =
+    let
+        key : String
+        key =
+            String.toLower repo
+    in
+    case List.filter (\app -> String.toLower app.repo == key) apps of
+        found :: _ ->
+            found.displayName
+
+        [] ->
+            repo
+
+
+findRepoApp : String -> List RepoApp -> Maybe RepoApp
+findRepoApp repo apps =
+    let
+        key : String
+        key =
+            String.toLower repo
+    in
+    List.filter (\app -> String.toLower app.repo == key) apps
+        |> List.head
+
+
 handleBackendEvent : BackendEvent -> Model -> ( Model, Cmd Msg )
 handleBackendEvent event model =
     case event of
@@ -398,7 +588,7 @@ handleBackendEvent event model =
                             { kind = InfoToast
                             , message =
                                 if snapshot.updatesAvailableCount == 0 then
-                                    "All repo apps are up to date."
+                                    "All apps are up to date."
 
                                 else if snapshot.updatesAvailableCount == 1 then
                                     "1 update available."
@@ -428,18 +618,31 @@ handleBackendEvent event model =
                 updatedModel =
                     applySnapshot result.snapshot model
 
+                addedFromSheet : Bool
+                addedFromSheet =
+                    String.startsWith "add-" reqId
+
                 clearedInput : String
                 clearedInput =
-                    if String.startsWith "add-" reqId then
+                    if addedFromSheet then
                         ""
 
                     else
                         updatedModel.repoInput
+
+                nextOverlay : Overlay
+                nextOverlay =
+                    if addedFromSheet && updatedModel.overlay == AddRepoOverlay then
+                        NoOverlay
+
+                    else
+                        updatedModel.overlay
             in
             ( { updatedModel
                 | isAddingRepo = False
                 , repoInput = clearedInput
                 , repoInputTouched = False
+                , overlay = nextOverlay
                 , activeDownloads = Dict.empty
                 , toast =
                     Just
@@ -511,6 +714,11 @@ handleBackendEvent event model =
                 (Theme.resolvedToString nextResolved)
             )
 
+        AppLongPressed repo ->
+            ( { model | overlay = AppPopoverOverlay repo QuickMenuMode }
+            , Cmd.none
+            )
+
 
 applySnapshot : OsSnapshot -> Model -> Model
 applySnapshot snapshot model =
@@ -523,15 +731,6 @@ applySnapshot snapshot model =
     }
 
 
-toggleSetMember : String -> Set String -> Set String
-toggleSetMember key set =
-    if Set.member key set then
-        Set.remove key set
-
-    else
-        Set.insert key set
-
-
 view : Model -> Html Msg
 view model =
     div []
@@ -542,19 +741,15 @@ view model =
             , deviceAppsCount = List.length model.deviceApps
             , updatesAvailableCount = model.updatesAvailableCount
             , launcherStatus = model.launcherStatus
-            , repoInput = model.repoInput
-            , repoInputTouched = model.repoInputTouched
             , activeDownloads = model.activeDownloads
-            , expandedMenus = model.expandedMenus
+            , changeOrders = model.changeOrders
             , isCheckingUpdates = model.isCheckingUpdates
-            , isAddingRepo = model.isAddingRepo
             , checklistDismissed = model.checklistDismissed
             , resolvedTheme = Theme.resolve model.systemPrefersDark model.themePreference
             , onToggleTheme = ToggleThemeClicked
             , onDismissChecklist = DismissSetupChecklist
-            , onRepoInputChanged = RepoInputChanged
-            , onAddRepoSubmitted = AddRepoSubmitted
-            , onUseExampleRepo = UseExampleRepo
+            , onOpenAddRepo = OpenAddRepoOverlay
+            , onQuickAddExample = QuickAddExampleRepo
             , onCheckUpdates = CheckUpdatesClicked
             , onOpenSettings = OpenSettings
             , onOpenHomeSettings = OpenHomeSettings
@@ -562,10 +757,8 @@ view model =
             , onOpenDeviceDrawer = OpenDeviceDrawer
             , onLaunchApp = LaunchAppClicked
             , onInstallOrUpdateRepo = InstallOrUpdateRepoClicked
-            , onToggleMenu = ToggleMenuClicked
-            , onRemoveRepo = RemoveRepoClicked
-            , onOpenAppInfo = OpenAppInfoClicked
-            , onUninstallApp = UninstallAppClicked
+            , onOpenAppMenu = OpenAppMenu
+            , onOpenOrderComposer = OpenOrderComposer
             }
         , case model.overlay of
             NoOverlay ->
@@ -594,6 +787,56 @@ view model =
                     , onOpenInstallPermissions = OpenInstallPermissions
                     , onClose = CloseOverlay
                     }
+
+            AddRepoOverlay ->
+                AppMenuModal.viewAddRepoSheet
+                    { repoInput = model.repoInput
+                    , repoInputTouched = model.repoInputTouched
+                    , isAddingRepo = model.isAddingRepo
+                    , activeDownloads = model.activeDownloads
+                    , onRepoInputChanged = RepoInputChanged
+                    , onAddRepoSubmitted = AddRepoSubmitted
+                    , onUseExampleRepo = UseExampleRepo
+                    , onClose = CloseOverlay
+                    }
+
+            AppPopoverOverlay repo mode ->
+                case findRepoApp repo model.repoApps of
+                    Just app ->
+                        let
+                            maybeProgress : Maybe DownloadProgress
+                            maybeProgress =
+                                Dict.get (String.toLower app.repo) model.activeDownloads
+                                    |> Maybe.andThen
+                                        (\p ->
+                                            if p.stage == Idle then
+                                                Nothing
+
+                                            else
+                                                Just p
+                                        )
+                        in
+                        AppMenuModal.viewAppPopover
+                            { app = app
+                            , mode = mode
+                            , orders = ChangeOrder.forRepo app.repo model.changeOrders
+                            , orderDraft = model.orderDraft
+                            , maybeDownload = maybeProgress
+                            , onClose = CloseOverlay
+                            , onSwitchMode = SwitchPopoverMode
+                            , onOrderDraftChanged = OrderDraftChanged
+                            , onUseSuggestion = UseOrderSuggestion
+                            , onSubmitOrder = SubmitMockOrder
+                            , onDismissOrder = DismissMockOrder
+                            , onLaunchApp = LaunchAppClicked
+                            , onInstallOrUpdateRepo = InstallOrUpdateRepoClicked
+                            , onOpenAppInfo = OpenAppInfoClicked
+                            , onUninstallApp = UninstallAppClicked
+                            , onRemoveRepo = RemoveRepoClicked
+                            }
+
+                    Nothing ->
+                        text ""
         , case model.toast of
             Just toast ->
                 viewToast toast

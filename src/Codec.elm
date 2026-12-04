@@ -46,6 +46,7 @@ type BackendEvent
     | PackagesChanged
     | AppResumed
     | SystemThemeChanged Bool
+    | AppLongPressed String
 
 
 encodeCommand : String -> String -> String -> List ( String, Encode.Value ) -> Encode.Value
@@ -103,6 +104,10 @@ decodeByKind kind =
         "systemThemeChanged" ->
             Decode.field "payload"
                 (Decode.map SystemThemeChanged (Decode.field "isDark" Decode.bool))
+
+        "appLongPressed" ->
+            Decode.field "payload"
+                (Decode.map AppLongPressed (Decode.field "repo" Decode.string))
 
         other ->
             Decode.fail ("Unknown backend event kind: " ++ other)
