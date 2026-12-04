@@ -7,7 +7,6 @@ import Dict exposing (Dict)
 import Domain.ChangeOrder as ChangeOrder exposing (ChangeOrder)
 import Domain.RepoApp as RepoApp exposing (DownloadProgress, DownloadStage(..), RepoApp)
 import Domain.Settings exposing (LauncherStatus)
-import Domain.Theme exposing (ResolvedTheme(..))
 import Html exposing (Html, button, div, img, span, text)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -27,8 +26,6 @@ type alias Config msg =
     , changeOrders : List ChangeOrder
     , isCheckingUpdates : Bool
     , checklistDismissed : Bool
-    , resolvedTheme : ResolvedTheme
-    , onToggleTheme : msg
     , onDismissChecklist : msg
     , onOpenAddRepo : msg
     , onQuickAddExample : String -> msg
@@ -80,32 +77,6 @@ viewHeader cfg =
 
               else
                 text ""
-            , button
-                [ Attr.class "icon-btn"
-                , Attr.type_ "button"
-                , Attr.title
-                    (case cfg.resolvedTheme of
-                        Dark ->
-                            "Switch to light mode"
-
-                        Light ->
-                            "Switch to dark mode"
-                    )
-                , Attr.attribute "aria-label"
-                    (case cfg.resolvedTheme of
-                        Dark ->
-                            "Switch to light mode"
-
-                        Light ->
-                            "Switch to dark mode"
-                    )
-                , Events.onClick cfg.onToggleTheme
-                ]
-                [ span [ Attr.class "theme-icon-stack", Attr.attribute "aria-hidden" "true" ]
-                    [ span [ Attr.class "theme-icon theme-icon--sun" ] [ Icons.sun 18 ]
-                    , span [ Attr.class "theme-icon theme-icon--moon" ] [ Icons.moon 18 ]
-                    ]
-                ]
             , button
                 [ Attr.class
                     (if cfg.isCheckingUpdates then
@@ -203,8 +174,7 @@ viewSpringboardGrid cfg =
                 ]
 
           else
-            div [ Attr.class "springboard-hint" ]
-                [ text "Hold any app for menu · Tap ✦ on an app to order a change" ]
+            text ""
         ]
 
 

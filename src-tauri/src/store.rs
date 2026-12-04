@@ -29,6 +29,10 @@ pub(crate) struct TrackedRepoApp {
     pub(crate) canonical_id: String,
     pub(crate) display_name: String,
     pub(crate) package_name: Option<String>,
+    #[serde(default)]
+    pub(crate) icon_data_url: Option<String>,
+    #[serde(default)]
+    pub(crate) is_installed: bool,
     pub(crate) installed_release_tag: Option<String>,
     pub(crate) installed_asset_id: Option<u64>,
     pub(crate) installed_asset_updated_at: Option<String>,
@@ -128,14 +132,19 @@ impl TrackedRepoApp {
                 self.installed_version_code = status.version_code;
                 self.installed_version_name
                     .clone_from(&status.version_name);
+                if status.icon_data_url.is_some() {
+                    self.icon_data_url.clone_from(&status.icon_data_url);
+                }
+                self.is_installed = true;
                 self.pending_install = None;
                 changed = true;
             }
         }
 
         if let Some(status) = pkg {
-            if !status.installed && self.installed_release_tag.is_some() {
+            if !status.installed && (self.installed_release_tag.is_some() || self.is_installed) {
                 // App was uninstalled externally on the device.
+                self.is_installed = false;
                 self.installed_release_tag = None;
                 self.installed_asset_id = None;
                 self.installed_asset_updated_at = None;
@@ -143,11 +152,19 @@ impl TrackedRepoApp {
                 self.installed_version_name = None;
                 changed = true;
             } else if status.installed {
+                if !self.is_installed {
+                    self.is_installed = true;
+                    changed = true;
+                }
                 if let Some(label) = &status.label
                     && !label.trim().is_empty()
                     && self.display_name != *label
                 {
                     self.display_name.clone_from(label);
+                    changed = true;
+                }
+                if status.icon_data_url.is_some() && self.icon_data_url != status.icon_data_url {
+                    self.icon_data_url.clone_from(&status.icon_data_url);
                     changed = true;
                 }
                 if self.installed_version_code != status.version_code {
@@ -172,8 +189,12 @@ impl TrackedRepoApp {
             .as_deref()
             .and_then(|pkg| installed_map.get(pkg).copied());
 
-        let is_installed = installed_device_app.is_some() && self.installed_release_tag.is_some();
+        let is_installed = (installed_device_app.is_some() || self.is_installed)
+            && self.installed_release_tag.is_some();
         let has_update = is_installed && self.has_update();
+        let icon_data_url = installed_device_app
+            .and_then(|a| a.icon_data_url.clone())
+            .or_else(|| self.icon_data_url.clone());
 
         let status = if self.pending_install.is_some() {
             RepoAppStatus::AwaitingConfirmation
@@ -189,7 +210,7 @@ impl TrackedRepoApp {
             repo: self.repo.clone(),
             display_name: self.display_name.clone(),
             package_name: self.package_name.clone(),
-            icon_data_url: installed_device_app.and_then(|a| a.icon_data_url.clone()),
+            icon_data_url,
             status,
             has_update,
             is_installed,
@@ -279,6 +300,7 @@ pub(crate) fn load_state(path: &Path) -> Result<RegistryState, AppError> {
 ///
 /// # Errors
 /// Returns [`AppError`] on serialization or filesystem failure.
+#[cfg(test)]
 pub(crate) fn save_state(path: &Path, state: &RegistryState) -> Result<(), AppError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -323,6 +345,8 @@ mod tests {
             canonical_id: String::from("madsbuch/learn-polish"),
             display_name: String::from("learn-polish"),
             package_name: Some(String::from("com.madsbuch.learnpolish")),
+            icon_data_url: None,
+            is_installed: true,
             installed_release_tag: Some(String::from("v1.0.0")),
             installed_asset_id: Some(100),
             installed_asset_updated_at: Some(String::from("2026-06-01T12:00:00Z")),

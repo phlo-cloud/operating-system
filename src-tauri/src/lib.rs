@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
 
+mod db;
 mod error;
 mod github;
 mod manager;
 mod repo;
+mod schema;
 mod store;
 
 use tauri::{AppHandle, Manager, State};
@@ -14,11 +16,26 @@ use crate::manager::{AppManager, InstallActionResult, OsSnapshot};
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
+fn get_cached_snapshot(manager: State<'_, AppManager>) -> Result<OsSnapshot, AppError> {
+    manager.build_cached_snapshot()
+}
+
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
 fn get_snapshot(
     app: AppHandle,
     manager: State<'_, AppManager>,
 ) -> Result<OsSnapshot, AppError> {
-    manager.build_snapshot(&app)
+    manager.reconcile_tracked_apps(&app)
+}
+
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn refresh_device_apps(
+    app: AppHandle,
+    manager: State<'_, AppManager>,
+) -> Result<OsSnapshot, AppError> {
+    manager.refresh_device_apps(&app)
 }
 
 #[tauri::command]
@@ -58,21 +75,19 @@ async fn check_all_updates(
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
 fn remove_repo_app(
-    app: AppHandle,
     manager: State<'_, AppManager>,
     repo: String,
 ) -> Result<OsSnapshot, AppError> {
-    manager.remove_repo(&app, &repo)
+    manager.remove_repo(&repo)
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
 fn set_github_token(
-    app: AppHandle,
     manager: State<'_, AppManager>,
     token: Option<String>,
 ) -> Result<OsSnapshot, AppError> {
-    manager.set_github_token(&app, token)
+    manager.set_github_token(token.as_deref())
 }
 
 #[tauri::command]
@@ -126,7 +141,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            get_cached_snapshot,
             get_snapshot,
+            refresh_device_apps,
             add_repo_app,
             install_or_update_repo_app,
             install_os_update,

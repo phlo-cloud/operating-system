@@ -10,12 +10,12 @@ use tauri_plugin_phlo_launcher::{
     InstallApkResponse, InstalledApp, LauncherStatus, PackageStatus, PhloLauncherExt,
 };
 
+use crate::db::Database;
 use crate::error::AppError;
 use crate::github::{self, ReleaseInfo};
 use crate::repo::RepoSlug;
 use crate::store::{
-    OsUpdateView, PendingInstall, RegistryState, RepoAppView, TrackedRepoApp, is_newer_os_release,
-    load_state, save_state,
+    OsUpdateView, PendingInstall, RepoAppView, TrackedRepoApp, is_newer_os_release,
 };
 
 pub(crate) const EVENT_DOWNLOAD_PROGRESS: &str = "phlo://download-progress";
@@ -52,38 +52,130 @@ pub(crate) struct InstallActionResult {
 
 #[derive(Debug)]
 pub(crate) struct AppManager {
-    state_path: PathBuf,
     apks_dir: PathBuf,
-    state: Mutex<RegistryState>,
+    db: Mutex<Database>,
     client: Client,
 }
 
 impl AppManager {
-    /// Initializes the manager, loading persisted tracked repo apps from `data_dir`.
+    /// Initializes the manager, opening the `SQLite` database in `data_dir` and performing
+    /// a one-time migration from `phlo-state.json` if present.
     ///
     /// # Errors
-    /// Returns [`AppError`] if the HTTP client or state file fails to initialize.
+    /// Returns [`AppError`] if the HTTP client or `SQLite` database fails to initialize.
     pub(crate) fn new(data_dir: &Path, cache_dir: &Path) -> Result<Self, AppError> {
-        let state_path = data_dir.join("phlo-state.json");
+        let db_path = data_dir.join("phlo.sqlite");
+        let legacy_json_path = data_dir.join("phlo-state.json");
         let apks_dir = cache_dir.join("apks");
-        let state = load_state(&state_path)?;
+        let database = Database::open(&db_path, Some(&legacy_json_path))?;
         let client = Client::builder()
             .connect_timeout(std::time::Duration::from_secs(15))
             .build()?;
 
         Ok(Self {
-            state_path,
             apks_dir,
-            state: Mutex::new(state),
+            db: Mutex::new(database),
             client,
         })
     }
 
-    /// Reconciles tracked repository apps with installed Android packages and builds a full snapshot.
+    /// Returns a snapshot immediately from `SQLite` without touching Android `PackageManager`.
+    /// Used on cold start so registered apps and their cached icons render on frame 1.
     ///
     /// # Errors
-    /// Returns [`AppError`] if querying Android packages or saving reconciled state fails.
-    pub(crate) fn build_snapshot<R: Runtime>(
+    /// Returns [`AppError`] if querying `SQLite` fails.
+    pub(crate) fn build_cached_snapshot(&self) -> Result<OsSnapshot, AppError> {
+        self.with_db(|db| {
+            let tracked = db.list_repo_apps()?;
+            let device_apps = db.list_cached_device_apps()?;
+            let launcher_status = db.cached_launcher_status()?.unwrap_or_else(default_launcher_status);
+            let has_github_token = db.github_token()?.is_some();
+            let current_os_version = db.os_current_version()?;
+            let os_latest_release = db.os_latest_release()?;
+
+            Ok(assemble_snapshot(
+                &tracked,
+                device_apps,
+                launcher_status,
+                has_github_token,
+                current_os_version,
+                os_latest_release,
+            ))
+        })
+    }
+
+    /// Fast reconciliation: checks `LauncherStatus` and `get_package_info` ONLY for tracked
+    /// repository apps and Phlo OS itself (never scans all installed device apps).
+    ///
+    /// # Errors
+    /// Returns [`AppError`] if launcher status or `SQLite` persistence fails.
+    pub(crate) fn reconcile_tracked_apps<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+    ) -> Result<OsSnapshot, AppError> {
+        let launcher = app.phlo_launcher();
+        let launcher_status = launcher.get_launcher_status()?;
+
+        let mut tracked = self.with_db(Database::list_repo_apps)?;
+        let mut dirty_apps: Vec<TrackedRepoApp> = Vec::new();
+
+        if launcher_status.is_android {
+            for entry in &mut tracked {
+                let pkg_to_check = entry
+                    .pending_install
+                    .as_ref()
+                    .map(|p| p.package_name.as_str())
+                    .or(entry.package_name.as_deref());
+
+                if let Some(pkg_name) = pkg_to_check {
+                    let status = launcher.get_package_info(pkg_name).ok();
+                    if entry.reconcile_with_package(status.as_ref()) {
+                        dirty_apps.push(entry.clone());
+                    }
+                }
+            }
+        }
+
+        let current_os_version = if launcher_status.is_android {
+            launcher
+                .get_package_info(SELF_PACKAGE_NAME)
+                .ok()
+                .filter(|s| s.installed)
+                .and_then(|s| s.version_name)
+        } else {
+            None
+        };
+
+        self.with_db(|db| {
+            db.set_cached_launcher_status(&launcher_status)?;
+            if current_os_version.is_some() {
+                db.set_os_current_version(current_os_version.as_deref())?;
+            }
+            for updated in &dirty_apps {
+                db.upsert_repo_app(updated)?;
+            }
+            let device_apps = db.list_cached_device_apps()?;
+            let has_github_token = db.github_token()?.is_some();
+            let stored_os_version = current_os_version.or(db.os_current_version()?);
+            let os_latest_release = db.os_latest_release()?;
+
+            Ok(assemble_snapshot(
+                &tracked,
+                device_apps,
+                launcher_status,
+                has_github_token,
+                stored_os_version,
+                os_latest_release,
+            ))
+        })
+    }
+
+    /// Scans all installed Android apps, updates the `SQLite` device-apps cache, reconciles
+    /// tracked repo apps against the fresh list, and returns a full snapshot.
+    ///
+    /// # Errors
+    /// Returns [`AppError`] if querying Android packages or persisting to `SQLite` fails.
+    pub(crate) fn refresh_device_apps<R: Runtime>(
         &self,
         app: &AppHandle<R>,
     ) -> Result<OsSnapshot, AppError> {
@@ -108,83 +200,60 @@ impl AppManager {
             None
         };
 
-        let (mut repo_views, has_github_token, os_latest_release) = self.with_state_mut(|state| {
-            let mut dirty = false;
+        let mut tracked = self.with_db(Database::list_repo_apps)?;
+        let mut dirty_apps: Vec<TrackedRepoApp> = Vec::new();
 
-            for tracked in &mut state.repo_apps {
-                let pkg_to_check = tracked
-                    .pending_install
-                    .as_ref()
-                    .map(|p| p.package_name.as_str())
-                    .or(tracked.package_name.as_deref());
+        for entry in &mut tracked {
+            let pkg_to_check = entry
+                .pending_install
+                .as_ref()
+                .map(|p| p.package_name.as_str())
+                .or(entry.package_name.as_deref());
 
-                if let Some(pkg_name) = pkg_to_check {
-                    let status = if let Some(dev_app) = installed_by_pkg.get(pkg_name) {
-                        Some(PackageStatus {
-                            installed: true,
-                            package_name: dev_app.package_name.clone(),
-                            label: Some(dev_app.label.clone()),
-                            version_name: dev_app.version_name.clone(),
-                            version_code: Some(dev_app.version_code),
-                            last_update_time_ms: Some(dev_app.last_update_time_ms),
-                            icon_data_url: dev_app.icon_data_url.clone(),
-                        })
-                    } else if launcher_status.is_android {
-                        launcher.get_package_info(pkg_name).ok()
-                    } else {
-                        None
-                    };
+            if let Some(pkg_name) = pkg_to_check {
+                let status = if let Some(dev_app) = installed_by_pkg.get(pkg_name) {
+                    Some(PackageStatus {
+                        installed: true,
+                        package_name: dev_app.package_name.clone(),
+                        label: Some(dev_app.label.clone()),
+                        version_name: dev_app.version_name.clone(),
+                        version_code: Some(dev_app.version_code),
+                        last_update_time_ms: Some(dev_app.last_update_time_ms),
+                        icon_data_url: dev_app.icon_data_url.clone(),
+                    })
+                } else if launcher_status.is_android {
+                    launcher.get_package_info(pkg_name).ok()
+                } else {
+                    None
+                };
 
-                    if tracked.reconcile_with_package(status.as_ref()) {
-                        dirty = true;
-                    }
+                if entry.reconcile_with_package(status.as_ref()) {
+                    dirty_apps.push(entry.clone());
                 }
             }
+        }
 
-            if dirty {
-                save_state(&self.state_path, state)?;
+        self.with_db(|db| {
+            db.replace_cached_device_apps(&installed_apps)?;
+            db.set_cached_launcher_status(&launcher_status)?;
+            if current_os_version.is_some() {
+                db.set_os_current_version(current_os_version.as_deref())?;
             }
+            for updated in &dirty_apps {
+                db.upsert_repo_app(updated)?;
+            }
+            let has_github_token = db.github_token()?.is_some();
+            let stored_os_version = current_os_version.or(db.os_current_version()?);
+            let os_latest_release = db.os_latest_release()?;
 
-            let views: Vec<RepoAppView> = state
-                .repo_apps
-                .iter()
-                .map(|tracked| tracked.to_view(&installed_by_pkg))
-                .collect();
-
-            let has_token = state
-                .github_token
-                .as_deref()
-                .is_some_and(|t| !t.trim().is_empty());
-
-            Ok((views, has_token, state.os_latest_release.clone()))
-        })?;
-
-        // Surface apps with available updates first, then alphabetical by display name.
-        repo_views.sort_by(|a, b| {
-            b.has_update.cmp(&a.has_update).then_with(|| {
-                a.display_name
-                    .to_ascii_lowercase()
-                    .cmp(&b.display_name.to_ascii_lowercase())
-            })
-        });
-
-        let updates_available_count = repo_views.iter().filter(|a| a.has_update).count();
-        let has_os_update = launcher_status.is_android
-            && os_latest_release
-                .as_ref()
-                .is_some_and(|rel| is_newer_os_release(current_os_version.as_deref(), &rel.tag_name));
-
-        Ok(OsSnapshot {
-            repo_apps: repo_views,
-            device_apps: installed_apps,
-            launcher_status,
-            has_github_token,
-            updates_available_count,
-            os_update: OsUpdateView {
-                has_update: has_os_update,
-                current_version: current_os_version,
-                latest_release: os_latest_release,
-            },
+            Ok(assemble_snapshot(
+                &tracked,
+                installed_apps,
+                launcher_status,
+                has_github_token,
+                stored_os_version,
+                os_latest_release,
+            ))
         })
     }
 
@@ -214,21 +283,21 @@ impl AppManager {
 
         let now = Utc::now().to_rfc3339();
         let canonical = slug.canonical_id();
-        self.with_state_mut(|state| {
-            if let Some(existing) = state
-                .repo_apps
-                .iter_mut()
-                .find(|entry| entry.canonical_id == canonical)
-            {
-                existing.latest_release = Some(release.clone());
-                existing.last_checked_at = Some(now);
-                existing.last_check_error = None;
-            } else {
-                state.repo_apps.push(TrackedRepoApp {
+        self.with_db(|db| {
+            let updated = match db.find_repo_app(&canonical)? {
+                Some(mut existing) => {
+                    existing.latest_release = Some(release.clone());
+                    existing.last_checked_at = Some(now);
+                    existing.last_check_error = None;
+                    existing
+                }
+                None => TrackedRepoApp {
                     repo: slug.to_string(),
                     canonical_id: canonical,
                     display_name: slug.name().to_owned(),
                     package_name: None,
+                    icon_data_url: None,
+                    is_installed: false,
                     installed_release_tag: None,
                     installed_asset_id: None,
                     installed_asset_updated_at: None,
@@ -239,9 +308,9 @@ impl AppManager {
                     last_check_error: None,
                     pending_install: None,
                     added_at: now,
-                });
-            }
-            save_state(&self.state_path, state)
+                },
+            };
+            db.upsert_repo_app(&updated)
         })?;
 
         self.download_and_trigger_install(app, &slug, &release, token.as_deref())
@@ -273,39 +342,37 @@ impl AppManager {
         .await?;
 
         let now = Utc::now().to_rfc3339();
-        self.with_state_mut(|state| {
-            let entry = state
-                .repo_apps
-                .iter_mut()
-                .find(|entry| entry.canonical_id == canonical)
+        self.with_db(|db| {
+            let mut entry = db
+                .find_repo_app(&canonical)?
                 .ok_or_else(|| AppError::RepoNotFound(slug.to_string()))?;
             entry.latest_release = Some(release.clone());
             entry.last_checked_at = Some(now);
             entry.last_check_error = None;
-            save_state(&self.state_path, state)
+            db.upsert_repo_app(&entry)
         })?;
 
         self.download_and_trigger_install(app, &slug, &release, token.as_deref())
             .await
     }
 
-    /// Checks GitHub for newer releases across all tracked repository apps.
+    /// Checks GitHub for newer releases across all tracked repository apps and Phlo OS itself.
     ///
     /// # Errors
-    /// Returns [`AppError`] if state persistence or launcher reconciliation fails.
+    /// Returns [`AppError`] if `SQLite` persistence or launcher reconciliation fails.
     pub(crate) async fn check_all_updates<R: Runtime>(
         &self,
         app: &AppHandle<R>,
     ) -> Result<OsSnapshot, AppError> {
         let launcher_status = app.phlo_launcher().get_launcher_status()?;
         let token = self.current_token();
-        let repos = self.with_state(|state| {
-            state
-                .repo_apps
-                .iter()
-                .map(|r| r.repo.clone())
-                .collect::<Vec<_>>()
-        });
+        let repos = self.with_db(|db| {
+            Ok(db
+                .list_repo_apps()?
+                .into_iter()
+                .map(|r| r.repo)
+                .collect::<Vec<_>>())
+        })?;
 
         let mut results: Vec<(String, Result<ReleaseInfo, String>)> =
             Vec::with_capacity(repos.len());
@@ -337,16 +404,12 @@ impl AppManager {
         };
 
         let now = Utc::now().to_rfc3339();
-        self.with_state_mut(|state| {
+        self.with_db(|db| {
             if let Some(os_release) = os_release_outcome {
-                state.os_latest_release = Some(os_release);
+                db.set_os_latest_release(&os_release)?;
             }
             for (canonical, outcome) in results {
-                if let Some(entry) = state
-                    .repo_apps
-                    .iter_mut()
-                    .find(|e| e.canonical_id == canonical)
-                {
+                if let Some(mut entry) = db.find_repo_app(&canonical)? {
                     entry.last_checked_at = Some(now.clone());
                     match outcome {
                         Ok(release) => {
@@ -357,12 +420,13 @@ impl AppManager {
                             entry.last_check_error = Some(err_msg);
                         }
                     }
+                    db.upsert_repo_app(&entry)?;
                 }
             }
-            save_state(&self.state_path, state)
+            Ok(())
         })?;
 
-        self.build_snapshot(app)
+        self.reconcile_tracked_apps(app)
     }
 
     /// Downloads the newest Phlo OS release APK (`phlo-cloud/operating-system`) and launches
@@ -388,10 +452,7 @@ impl AppManager {
         )
         .await?;
 
-        self.with_state_mut(|state| {
-            state.os_latest_release = Some(release.clone());
-            save_state(&self.state_path, state)
-        })?;
+        self.with_db(|db| db.set_os_latest_release(&release))?;
 
         let apk_filename = format!("phlo-os-self-{}.apk", release.apk_asset.id);
         let apk_path = self.apks_dir.join(apk_filename);
@@ -430,7 +491,7 @@ impl AppManager {
 
         emit_progress(app, SELF_REPO_SLUG, "idle", 0, 0);
 
-        let snapshot = self.build_snapshot(app)?;
+        let snapshot = self.reconcile_tracked_apps(app)?;
         Ok(InstallActionResult {
             snapshot,
             install_status: install_response.status,
@@ -441,39 +502,21 @@ impl AppManager {
     /// Removes a repository from Phlo OS tracking.
     ///
     /// # Errors
-    /// Returns [`AppError`] on invalid repo slug or persistence error.
-    pub(crate) fn remove_repo<R: Runtime>(
-        &self,
-        app: &AppHandle<R>,
-        repo_input: &str,
-    ) -> Result<OsSnapshot, AppError> {
+    /// Returns [`AppError`] on invalid repo slug or `SQLite` error.
+    pub(crate) fn remove_repo(&self, repo_input: &str) -> Result<OsSnapshot, AppError> {
         let slug = RepoSlug::parse(repo_input)?;
         let canonical = slug.canonical_id();
-        self.with_state_mut(|state| {
-            state
-                .repo_apps
-                .retain(|entry| entry.canonical_id != canonical);
-            save_state(&self.state_path, state)
-        })?;
-        self.build_snapshot(app)
+        self.with_db(|db| db.delete_repo_app(&canonical))?;
+        self.build_cached_snapshot()
     }
 
     /// Stores or clears the optional GitHub Personal Access Token.
     ///
     /// # Errors
-    /// Returns [`AppError`] on persistence error.
-    pub(crate) fn set_github_token<R: Runtime>(
-        &self,
-        app: &AppHandle<R>,
-        token: Option<String>,
-    ) -> Result<OsSnapshot, AppError> {
-        self.with_state_mut(|state| {
-            state.github_token = token
-                .map(|t| t.trim().to_owned())
-                .filter(|t| !t.is_empty());
-            save_state(&self.state_path, state)
-        })?;
-        self.build_snapshot(app)
+    /// Returns [`AppError`] on `SQLite` error.
+    pub(crate) fn set_github_token(&self, token: Option<&str>) -> Result<OsSnapshot, AppError> {
+        self.with_db(|db| db.set_github_token(token))?;
+        self.build_cached_snapshot()
     }
 
     async fn download_and_trigger_install<R: Runtime>(
@@ -521,12 +564,8 @@ impl AppManager {
         let install_response: InstallApkResponse = launcher.install_apk(&apk_path_str)?;
 
         let canonical = slug.canonical_id();
-        self.with_state_mut(|state| {
-            if let Some(entry) = state
-                .repo_apps
-                .iter_mut()
-                .find(|e| e.canonical_id == canonical)
-            {
+        self.with_db(|db| {
+            if let Some(mut entry) = db.find_repo_app(&canonical)? {
                 entry.package_name = Some(inspection.package_name.clone());
                 if !inspection.label.trim().is_empty() {
                     entry.display_name.clone_from(&inspection.label);
@@ -544,13 +583,14 @@ impl AppManager {
                         previous_last_update_time_ms: previous_update_ms,
                     });
                 }
+                db.upsert_repo_app(&entry)?;
             }
-            save_state(&self.state_path, state)
+            Ok(())
         })?;
 
         emit_progress(app, &repo_label, "idle", 0, 0);
 
-        let snapshot = self.build_snapshot(app)?;
+        let snapshot = self.reconcile_tracked_apps(app)?;
         Ok(InstallActionResult {
             snapshot,
             install_status: install_response.status,
@@ -559,26 +599,72 @@ impl AppManager {
     }
 
     fn current_token(&self) -> Option<String> {
-        self.with_state(|state| state.github_token.clone())
+        self.with_db(Database::github_token).ok().flatten()
     }
 
-    fn with_state<T>(&self, f: impl FnOnce(&RegistryState) -> T) -> T {
-        let guard = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        f(&guard)
-    }
-
-    fn with_state_mut<T>(
-        &self,
-        f: impl FnOnce(&mut RegistryState) -> Result<T, AppError>,
-    ) -> Result<T, AppError> {
+    fn with_db<T>(&self, f: impl FnOnce(&mut Database) -> Result<T, AppError>) -> Result<T, AppError> {
         let mut guard = self
-            .state
+            .db
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         f(&mut guard)
+    }
+}
+
+fn assemble_snapshot(
+    tracked: &[TrackedRepoApp],
+    device_apps: Vec<InstalledApp>,
+    launcher_status: LauncherStatus,
+    has_github_token: bool,
+    current_os_version: Option<String>,
+    os_latest_release: Option<ReleaseInfo>,
+) -> OsSnapshot {
+    let installed_by_pkg: HashMap<&str, &InstalledApp> = device_apps
+        .iter()
+        .map(|a| (a.package_name.as_str(), a))
+        .collect();
+
+    let mut repo_views: Vec<RepoAppView> = tracked
+        .iter()
+        .map(|entry| entry.to_view(&installed_by_pkg))
+        .collect();
+
+    // Surface apps with available updates first, then alphabetical by display name.
+    repo_views.sort_by(|a, b| {
+        b.has_update.cmp(&a.has_update).then_with(|| {
+            a.display_name
+                .to_ascii_lowercase()
+                .cmp(&b.display_name.to_ascii_lowercase())
+        })
+    });
+
+    let updates_available_count = repo_views.iter().filter(|a| a.has_update).count();
+    let has_os_update = launcher_status.is_android
+        && os_latest_release
+            .as_ref()
+            .is_some_and(|rel| is_newer_os_release(current_os_version.as_deref(), &rel.tag_name));
+
+    OsSnapshot {
+        repo_apps: repo_views,
+        device_apps,
+        launcher_status,
+        has_github_token,
+        updates_available_count,
+        os_update: OsUpdateView {
+            has_update: has_os_update,
+            current_version: current_os_version,
+            latest_release: os_latest_release,
+        },
+    }
+}
+
+fn default_launcher_status() -> LauncherStatus {
+    LauncherStatus {
+        is_android: false,
+        is_default_home: false,
+        can_request_package_installs: false,
+        primary_abi: String::from("arm64-v8a"),
+        supported_abis: Vec::new(),
     }
 }
 

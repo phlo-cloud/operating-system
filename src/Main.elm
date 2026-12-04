@@ -116,7 +116,6 @@ type Msg
     | RemoveRepoClicked String
     | OpenAppInfoClicked String
     | UninstallAppClicked String
-    | ToggleThemeClicked
     | SelectThemePreference ThemePreference
     | DismissSetupChecklist
     | DismissToast
@@ -177,7 +176,8 @@ init flags =
     in
     ( initialModel
     , Cmd.batch
-        [ Ports.getSnapshot "init-snapshot"
+        [ Ports.getCachedSnapshot "init-cached"
+        , Ports.getSnapshot "init-snapshot"
         , Ports.checkAllUpdates "init-check-updates"
         ]
     )
@@ -414,8 +414,12 @@ update msg model =
             )
 
         OpenDeviceDrawer ->
-            ( { model | overlay = DeviceDrawerOverlay, drawerQuery = "" }
-            , Ports.getSnapshot ("drawer-" ++ String.fromInt model.nextReqId)
+            ( { model
+                | overlay = DeviceDrawerOverlay
+                , drawerQuery = ""
+                , nextReqId = model.nextReqId + 1
+              }
+            , Ports.refreshDeviceApps ("drawer-" ++ String.fromInt model.nextReqId)
             )
 
         OpenSettings ->
@@ -518,26 +522,6 @@ update msg model =
                 , nextReqId = model.nextReqId + 1
               }
             , Ports.uninstallApp ("uninstall-" ++ String.fromInt model.nextReqId) packageName
-            )
-
-        ToggleThemeClicked ->
-            let
-                currentResolved : Theme.ResolvedTheme
-                currentResolved =
-                    Theme.resolve model.systemPrefersDark model.themePreference
-
-                nextPref : ThemePreference
-                nextPref =
-                    Theme.toggle currentResolved
-
-                nextResolved : Theme.ResolvedTheme
-                nextResolved =
-                    Theme.resolve model.systemPrefersDark nextPref
-            in
-            ( { model | themePreference = nextPref }
-            , Ports.setTheme
-                (Theme.preferenceToString nextPref)
-                (Theme.resolvedToString nextResolved)
             )
 
         SelectThemePreference nextPref ->
@@ -758,8 +742,11 @@ handleBackendEvent event model =
             ( { model | activeDownloads = nextDownloads }, Cmd.none )
 
         PackagesChanged ->
-            ( { model | nextReqId = model.nextReqId + 1 }
-            , Ports.getSnapshot ("pkg-" ++ String.fromInt model.nextReqId)
+            ( { model | nextReqId = model.nextReqId + 2 }
+            , Cmd.batch
+                [ Ports.getSnapshot ("pkg-" ++ String.fromInt model.nextReqId)
+                , Ports.refreshDeviceApps ("pkg-dev-" ++ String.fromInt (model.nextReqId + 1))
+                ]
             )
 
         AppResumed ->
@@ -835,8 +822,6 @@ view model =
             , changeOrders = model.changeOrders
             , isCheckingUpdates = model.isCheckingUpdates
             , checklistDismissed = model.checklistDismissed
-            , resolvedTheme = Theme.resolve model.systemPrefersDark model.themePreference
-            , onToggleTheme = ToggleThemeClicked
             , onDismissChecklist = DismissSetupChecklist
             , onOpenAddRepo = OpenAddRepoOverlay
             , onQuickAddExample = QuickAddExampleRepo

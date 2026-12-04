@@ -24,6 +24,12 @@ pub(crate) enum AppError {
     #[error("State serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
 
+    #[error("Database error: {0}")]
+    Database(#[from] diesel::result::Error),
+
+    #[error("Database connection error: {0}")]
+    DatabaseConnection(#[from] diesel::ConnectionError),
+
     #[error("Android launcher error: {0}")]
     Launcher(#[from] tauri_plugin_phlo_launcher::Error),
 

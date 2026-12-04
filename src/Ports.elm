@@ -2,6 +2,7 @@ port module Ports exposing
     ( addRepoApp
     , checkAllUpdates
     , dismissSetupChecklist
+    , getCachedSnapshot
     , getSnapshot
     , installOrUpdateRepoApp
     , installOsUpdate
@@ -10,6 +11,7 @@ port module Ports exposing
     , openAppInfo
     , openHomeSettings
     , openInstallPermissionSettings
+    , refreshDeviceApps
     , removeRepoApp
     , setGithubToken
     , setTheme
@@ -48,9 +50,19 @@ setTheme preference resolved =
         )
 
 
+getCachedSnapshot : String -> Cmd msg
+getCachedSnapshot requestId =
+    sendCommand (Codec.encodeCommand requestId "snapshot" "get_cached_snapshot" [])
+
+
 getSnapshot : String -> Cmd msg
 getSnapshot requestId =
     sendCommand (Codec.encodeCommand requestId "snapshot" "get_snapshot" [])
+
+
+refreshDeviceApps : String -> Cmd msg
+refreshDeviceApps requestId =
+    sendCommand (Codec.encodeCommand requestId "snapshot" "refresh_device_apps" [])
 
 
 addRepoApp : String -> String -> Cmd msg
