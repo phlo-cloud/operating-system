@@ -10,6 +10,8 @@ use tauri_plugin_phlo_launcher::{
     InstallApkResponse, InstalledApp, LauncherStatus, PackageStatus, PhloLauncherExt,
 };
 
+use crate::agent::{self, AgentReply, ChatMessage};
+use crate::catalogue::{self, CatalogueEntry};
 use crate::db::Database;
 use crate::error::AppError;
 use crate::github::{self, ReleaseInfo};
@@ -38,6 +40,8 @@ pub(crate) struct OsSnapshot {
     pub(crate) device_apps: Vec<InstalledApp>,
     pub(crate) launcher_status: LauncherStatus,
     pub(crate) has_github_token: bool,
+    pub(crate) has_openrouter_key: bool,
+    pub(crate) catalogue: Vec<CatalogueEntry>,
     pub(crate) updates_available_count: usize,
     pub(crate) os_update: OsUpdateView,
 }
@@ -89,17 +93,13 @@ impl AppManager {
             let tracked = db.list_repo_apps()?;
             let device_apps = db.list_cached_device_apps()?;
             let launcher_status = db.cached_launcher_status()?.unwrap_or_else(default_launcher_status);
-            let has_github_token = db.github_token()?.is_some();
-            let current_os_version = db.os_current_version()?;
-            let os_latest_release = db.os_latest_release()?;
+            let settings = read_snapshot_settings(db, None)?;
 
             Ok(assemble_snapshot(
                 &tracked,
                 device_apps,
                 launcher_status,
-                has_github_token,
-                current_os_version,
-                os_latest_release,
+                settings,
             ))
         })
     }
@@ -155,17 +155,13 @@ impl AppManager {
                 db.upsert_repo_app(updated)?;
             }
             let device_apps = db.list_cached_device_apps()?;
-            let has_github_token = db.github_token()?.is_some();
-            let stored_os_version = current_os_version.or(db.os_current_version()?);
-            let os_latest_release = db.os_latest_release()?;
+            let settings = read_snapshot_settings(db, current_os_version)?;
 
             Ok(assemble_snapshot(
                 &tracked,
                 device_apps,
                 launcher_status,
-                has_github_token,
-                stored_os_version,
-                os_latest_release,
+                settings,
             ))
         })
     }
@@ -242,17 +238,13 @@ impl AppManager {
             for updated in &dirty_apps {
                 db.upsert_repo_app(updated)?;
             }
-            let has_github_token = db.github_token()?.is_some();
-            let stored_os_version = current_os_version.or(db.os_current_version()?);
-            let os_latest_release = db.os_latest_release()?;
+            let settings = read_snapshot_settings(db, current_os_version)?;
 
             Ok(assemble_snapshot(
                 &tracked,
                 installed_apps,
                 launcher_status,
-                has_github_token,
-                stored_os_version,
-                os_latest_release,
+                settings,
             ))
         })
     }
@@ -403,10 +395,15 @@ impl AppManager {
             None
         };
 
+        let catalogue_outcome = catalogue::fetch_catalogue(&self.client).await.ok();
+
         let now = Utc::now().to_rfc3339();
         self.with_db(|db| {
             if let Some(os_release) = os_release_outcome {
                 db.set_os_latest_release(&os_release)?;
+            }
+            if let Some(entries) = catalogue_outcome {
+                db.set_cached_catalogue(&entries)?;
             }
             for (canonical, outcome) in results {
                 if let Some(mut entry) = db.find_repo_app(&canonical)? {
@@ -519,6 +516,50 @@ impl AppManager {
         self.build_cached_snapshot()
     }
 
+    /// Stores or clears the `OpenRouter` API key used by the Phlo OS app-builder agent.
+    ///
+    /// # Errors
+    /// Returns [`AppError`] on `SQLite` error.
+    pub(crate) fn set_openrouter_api_key(
+        &self,
+        api_key: Option<&str>,
+    ) -> Result<OsSnapshot, AppError> {
+        self.with_db(|db| db.set_openrouter_api_key(api_key))?;
+        self.build_cached_snapshot()
+    }
+
+    /// Fetches the latest Phlo app catalogue from `GitHub`, caches it in `SQLite`, and returns an
+    /// updated snapshot.
+    ///
+    /// # Errors
+    /// Returns [`AppError`] on network, JSON parsing, or `SQLite` errors.
+    pub(crate) async fn fetch_catalogue(&self) -> Result<OsSnapshot, AppError> {
+        let entries = catalogue::fetch_catalogue(&self.client).await?;
+        self.with_db(|db| db.set_cached_catalogue(&entries))?;
+        self.build_cached_snapshot()
+    }
+
+    /// Sends a conversation to the `OpenRouter` agent using the saved API key and current
+    /// catalogue/installed-app context.
+    ///
+    /// # Errors
+    /// Returns [`AppError`] if no `OpenRouter` key is configured or the `OpenRouter` request fails.
+    pub(crate) async fn agent_chat(&self, messages: &[ChatMessage]) -> Result<AgentReply, AppError> {
+        let (api_key, catalogue, tracked_repos) = self.with_db(|db| {
+            let key = db.openrouter_api_key()?;
+            let cat = db.cached_catalogue()?;
+            let repos = db
+                .list_repo_apps()?
+                .into_iter()
+                .map(|r| r.repo)
+                .collect::<Vec<_>>();
+            Ok((key, cat, repos))
+        })?;
+
+        let key = api_key.ok_or(AppError::OpenRouterKeyMissing)?;
+        agent::chat_with_agent(&self.client, &key, messages, &catalogue, &tracked_repos).await
+    }
+
     async fn download_and_trigger_install<R: Runtime>(
         &self,
         app: &AppHandle<R>,
@@ -611,13 +652,38 @@ impl AppManager {
     }
 }
 
+struct SnapshotSettings {
+    has_github_token: bool,
+    has_openrouter_key: bool,
+    current_os_version: Option<String>,
+    os_latest_release: Option<ReleaseInfo>,
+    catalogue: Vec<CatalogueEntry>,
+}
+
+fn read_snapshot_settings(
+    db: &mut Database,
+    live_os_version: Option<String>,
+) -> Result<SnapshotSettings, AppError> {
+    let has_github_token = db.github_token()?.is_some();
+    let has_openrouter_key = db.openrouter_api_key()?.is_some();
+    let current_os_version = live_os_version.or(db.os_current_version()?);
+    let os_latest_release = db.os_latest_release()?;
+    let catalogue = db.cached_catalogue()?;
+
+    Ok(SnapshotSettings {
+        has_github_token,
+        has_openrouter_key,
+        current_os_version,
+        os_latest_release,
+        catalogue,
+    })
+}
+
 fn assemble_snapshot(
     tracked: &[TrackedRepoApp],
     device_apps: Vec<InstalledApp>,
     launcher_status: LauncherStatus,
-    has_github_token: bool,
-    current_os_version: Option<String>,
-    os_latest_release: Option<ReleaseInfo>,
+    settings: SnapshotSettings,
 ) -> OsSnapshot {
     let installed_by_pkg: HashMap<&str, &InstalledApp> = device_apps
         .iter()
@@ -640,20 +706,25 @@ fn assemble_snapshot(
 
     let updates_available_count = repo_views.iter().filter(|a| a.has_update).count();
     let has_os_update = launcher_status.is_android
-        && os_latest_release
+        && settings
+            .os_latest_release
             .as_ref()
-            .is_some_and(|rel| is_newer_os_release(current_os_version.as_deref(), &rel.tag_name));
+            .is_some_and(|rel| {
+                is_newer_os_release(settings.current_os_version.as_deref(), &rel.tag_name)
+            });
 
     OsSnapshot {
         repo_apps: repo_views,
         device_apps,
         launcher_status,
-        has_github_token,
+        has_github_token: settings.has_github_token,
+        has_openrouter_key: settings.has_openrouter_key,
+        catalogue: settings.catalogue,
         updates_available_count,
         os_update: OsUpdateView {
             has_update: has_os_update,
-            current_version: current_os_version,
-            latest_release: os_latest_release,
+            current_version: settings.current_os_version,
+            latest_release: settings.os_latest_release,
         },
     }
 }

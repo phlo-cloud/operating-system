@@ -35,6 +35,18 @@ pub(crate) enum AppError {
 
     #[error("Tracked repository not found: {0}")]
     RepoNotFound(String),
+
+    #[error("Catalogue error: {0}")]
+    Catalogue(String),
+
+    #[error("OpenRouter API key is not configured. Add it in Settings.")]
+    OpenRouterKeyMissing,
+
+    #[error("OpenRouter API error ({status}): {message}")]
+    OpenRouterApi { status: u16, message: String },
+
+    #[error("OpenRouter returned an empty response")]
+    OpenRouterEmptyResponse,
 }
 
 impl Serialize for AppError {

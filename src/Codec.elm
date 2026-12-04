@@ -3,9 +3,11 @@ module Codec exposing
     , InstallResult
     , OsSnapshot
     , decodeBackendEvent
+    , encodeAgentMessage
     , encodeCommand
     )
 
+import Domain.Catalogue as Catalogue exposing (AgentMessage, AgentReply, CatalogueEntry)
 import Domain.DeviceApp exposing (DeviceApp)
 import Domain.RepoApp
     exposing
@@ -27,6 +29,8 @@ type alias OsSnapshot =
     , deviceApps : List DeviceApp
     , launcherStatus : LauncherStatus
     , hasGithubToken : Bool
+    , hasOpenrouterKey : Bool
+    , catalogue : List CatalogueEntry
     , updatesAvailableCount : Int
     , osUpdate : OsUpdateStatus
     }
@@ -42,6 +46,7 @@ type alias InstallResult =
 type BackendEvent
     = SnapshotReceived String OsSnapshot
     | InstallCompleted String InstallResult
+    | AgentReplyReceived AgentReply
     | AckReceived
     | CommandFailed String String
     | DownloadProgressReceived DownloadProgress
@@ -49,6 +54,14 @@ type BackendEvent
     | AppResumed
     | SystemThemeChanged Bool
     | AppLongPressed String
+
+
+encodeAgentMessage : AgentMessage -> Encode.Value
+encodeAgentMessage msg =
+    Encode.object
+        [ ( "role", Encode.string (Catalogue.roleToString msg.role) )
+        , ( "content", Encode.string msg.content )
+        ]
 
 
 encodeCommand : String -> String -> String -> List ( String, Encode.Value ) -> Encode.Value
@@ -82,6 +95,12 @@ decodeByKind kind =
                 (Decode.map2 InstallCompleted
                     (Decode.field "requestId" Decode.string)
                     (Decode.field "data" installResultDecoder)
+                )
+
+        "agentReply" ->
+            Decode.field "payload"
+                (Decode.map AgentReplyReceived
+                    (Decode.field "data" agentReplyDecoder)
                 )
 
         "ack" ->
@@ -122,6 +141,18 @@ snapshotDecoder =
         |> andMap (Decode.field "deviceApps" (Decode.list deviceAppDecoder))
         |> andMap (Decode.field "launcherStatus" launcherStatusDecoder)
         |> andMap (Decode.field "hasGithubToken" Decode.bool)
+        |> andMap
+            (Decode.oneOf
+                [ Decode.field "hasOpenrouterKey" Decode.bool
+                , Decode.succeed False
+                ]
+            )
+        |> andMap
+            (Decode.oneOf
+                [ Decode.field "catalogue" (Decode.list catalogueEntryDecoder)
+                , Decode.succeed []
+                ]
+            )
         |> andMap (Decode.field "updatesAvailableCount" Decode.int)
         |> andMap
             (Decode.oneOf
@@ -133,6 +164,21 @@ snapshotDecoder =
                     }
                 ]
             )
+
+
+catalogueEntryDecoder : Decoder CatalogueEntry
+catalogueEntryDecoder =
+    Decode.map3 CatalogueEntry
+        (Decode.field "title" Decode.string)
+        (Decode.field "description" Decode.string)
+        (Decode.field "github" Decode.string)
+
+
+agentReplyDecoder : Decoder AgentReply
+agentReplyDecoder =
+    Decode.map2 AgentReply
+        (Decode.field "reply" Decode.string)
+        (Decode.field "model" Decode.string)
 
 
 osUpdateDecoder : Decoder OsUpdateStatus

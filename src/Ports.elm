@@ -2,6 +2,7 @@ port module Ports exposing
     ( addRepoApp
     , checkAllUpdates
     , dismissSetupChecklist
+    , fetchCatalogue
     , getCachedSnapshot
     , getSnapshot
     , installOrUpdateRepoApp
@@ -13,12 +14,15 @@ port module Ports exposing
     , openInstallPermissionSettings
     , refreshDeviceApps
     , removeRepoApp
+    , sendAgentChat
     , setGithubToken
+    , setOpenrouterApiKey
     , setTheme
     , uninstallApp
     )
 
 import Codec
+import Domain.Catalogue exposing (AgentMessage)
 import Json.Decode as Decode
 import Json.Encode as Encode
 
@@ -127,6 +131,41 @@ setGithubToken requestId maybeToken =
             "snapshot"
             "set_github_token"
             [ ( "token", encodedToken ) ]
+        )
+
+
+setOpenrouterApiKey : String -> Maybe String -> Cmd msg
+setOpenrouterApiKey requestId maybeKey =
+    let
+        encodedKey : Encode.Value
+        encodedKey =
+            case maybeKey of
+                Just key ->
+                    Encode.string key
+
+                Nothing ->
+                    Encode.null
+    in
+    sendCommand
+        (Codec.encodeCommand requestId
+            "snapshot"
+            "set_openrouter_api_key"
+            [ ( "apiKey", encodedKey ) ]
+        )
+
+
+fetchCatalogue : String -> Cmd msg
+fetchCatalogue requestId =
+    sendCommand (Codec.encodeCommand requestId "snapshot" "fetch_catalogue" [])
+
+
+sendAgentChat : String -> List AgentMessage -> Cmd msg
+sendAgentChat requestId messages =
+    sendCommand
+        (Codec.encodeCommand requestId
+            "agentReply"
+            "agent_chat"
+            [ ( "messages", Encode.list Codec.encodeAgentMessage messages ) ]
         )
 
 

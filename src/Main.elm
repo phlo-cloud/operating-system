@@ -3,6 +3,7 @@ module Main exposing (Flags, Model, Msg, Overlay, Toast, ToastKind, main)
 import Browser
 import Codec exposing (BackendEvent(..), OsSnapshot)
 import Dict exposing (Dict)
+import Domain.Catalogue exposing (AgentMessage, AgentRole(..), CatalogueEntry)
 import Domain.ChangeOrder as ChangeOrder exposing (ChangeOrder, OrderStage(..))
 import Domain.DeviceApp exposing (DeviceApp)
 import Domain.RepoApp as RepoApp exposing (DownloadProgress, DownloadStage(..), OsUpdateStatus, RepoApp)
@@ -15,7 +16,7 @@ import Html.Events as Events
 import Json.Decode as Decode
 import Ports
 import Time
-import View.AppMenuModal as AppMenuModal exposing (PopoverMode(..))
+import View.AppMenuModal as AppMenuModal exposing (AddSheetMode(..), PopoverMode(..))
 import View.DeviceDrawer as DeviceDrawer
 import View.Home as Home
 import View.Icons as Icons
@@ -36,7 +37,7 @@ type Overlay
     = NoOverlay
     | DeviceDrawerOverlay
     | SettingsOverlay
-    | AddRepoOverlay
+    | AddRepoOverlay AddSheetMode
     | AppPopoverOverlay String PopoverMode
     | OsUpdateOverlay
 
@@ -59,14 +60,23 @@ type alias Model =
     , deviceApps : List DeviceApp
     , launcherStatus : LauncherStatus
     , hasGithubToken : Bool
+    , hasOpenrouterKey : Bool
+    , catalogue : List CatalogueEntry
+    , isLoadingCatalogue : Bool
     , updatesAvailableCount : Int
     , osUpdate : OsUpdateStatus
     , dismissedOsUpdateTag : Maybe String
     , isUpdatingOs : Bool
     , repoInput : String
     , repoInputTouched : Bool
+    , installingRepo : Maybe String
     , drawerQuery : String
     , tokenInput : String
+    , openrouterKeyInput : String
+    , agentMessages : List AgentMessage
+    , agentDraft : String
+    , isAgentThinking : Bool
+    , agentModel : Maybe String
     , overlay : Overlay
     , activeDownloads : Dict String DownloadProgress
     , changeOrders : List ChangeOrder
@@ -87,10 +97,16 @@ type Msg
     | OrderProgressTick Time.Posix
     | BackendMessage Decode.Value
     | OpenAddRepoOverlay
+    | SwitchAddSheetMode AddSheetMode
+    | RefreshCatalogueClicked
+    | InstallCatalogueApp String
     | QuickAddExampleRepo String
     | RepoInputChanged String
     | AddRepoSubmitted
-    | UseExampleRepo String
+    | AgentDraftChanged String
+    | UseAgentPrompt String
+    | SendAgentMessage
+    | ClearAgentChat
     | OpenAppMenu String
     | OpenOrderComposer String
     | SwitchPopoverMode PopoverMode
@@ -111,6 +127,9 @@ type Msg
     | TokenInputChanged String
     | SaveTokenSubmitted
     | ClearTokenClicked
+    | OpenrouterKeyInputChanged String
+    | SaveOpenrouterKeySubmitted
+    | ClearOpenrouterKeyClicked
     | LaunchAppClicked String
     | InstallOrUpdateRepoClicked String
     | RemoveRepoClicked String
@@ -148,6 +167,9 @@ init flags =
                 , supportedAbis = []
                 }
             , hasGithubToken = False
+            , hasOpenrouterKey = False
+            , catalogue = []
+            , isLoadingCatalogue = False
             , updatesAvailableCount = 0
             , osUpdate =
                 { hasUpdate = False
@@ -158,8 +180,14 @@ init flags =
             , isUpdatingOs = False
             , repoInput = ""
             , repoInputTouched = False
+            , installingRepo = Nothing
             , drawerQuery = ""
             , tokenInput = ""
+            , openrouterKeyInput = ""
+            , agentMessages = []
+            , agentDraft = ""
+            , isAgentThinking = False
+            , agentModel = Nothing
             , overlay = NoOverlay
             , activeDownloads = Dict.empty
             , changeOrders = []
@@ -222,28 +250,54 @@ update msg model =
                     )
 
         OpenAddRepoOverlay ->
-            ( { model | overlay = AddRepoOverlay }, Cmd.none )
+            ( { model
+                | overlay = AddRepoOverlay CatalogueMode
+                , isLoadingCatalogue = True
+                , nextReqId = model.nextReqId + 1
+              }
+            , Ports.fetchCatalogue ("catalogue-" ++ String.fromInt model.nextReqId)
+            )
+
+        SwitchAddSheetMode nextMode ->
+            ( { model | overlay = AddRepoOverlay nextMode }, Cmd.none )
+
+        RefreshCatalogueClicked ->
+            ( { model
+                | isLoadingCatalogue = True
+                , nextReqId = model.nextReqId + 1
+              }
+            , Ports.fetchCatalogue ("catalogue-" ++ String.fromInt model.nextReqId)
+            )
+
+        InstallCatalogueApp repo ->
+            let
+                reqId : String
+                reqId =
+                    "add-" ++ String.fromInt model.nextReqId
+            in
+            ( { model
+                | isAddingRepo = True
+                , installingRepo = Just repo
+                , nextReqId = model.nextReqId + 1
+                , toast = Nothing
+              }
+            , Ports.addRepoApp reqId repo
+            )
 
         QuickAddExampleRepo example ->
             ( { model
-                | overlay = AddRepoOverlay
+                | overlay = AddRepoOverlay CatalogueMode
                 , repoInput = example
                 , repoInputTouched = True
+                , isLoadingCatalogue = True
+                , nextReqId = model.nextReqId + 1
               }
-            , Cmd.none
+            , Ports.fetchCatalogue ("catalogue-" ++ String.fromInt model.nextReqId)
             )
 
         RepoInputChanged value ->
             ( { model
                 | repoInput = value
-                , repoInputTouched = True
-              }
-            , Cmd.none
-            )
-
-        UseExampleRepo example ->
-            ( { model
-                | repoInput = example
                 , repoInputTouched = True
               }
             , Cmd.none
@@ -263,6 +317,7 @@ update msg model =
                     in
                     ( { model
                         | isAddingRepo = True
+                        , installingRepo = Just slugText
                         , nextReqId = model.nextReqId + 1
                         , toast = Nothing
                       }
@@ -276,6 +331,50 @@ update msg model =
                       }
                     , Cmd.none
                     )
+
+        AgentDraftChanged draft ->
+            ( { model | agentDraft = draft }, Cmd.none )
+
+        UseAgentPrompt promptText ->
+            ( { model | agentDraft = promptText }, Cmd.none )
+
+        SendAgentMessage ->
+            let
+                trimmed : String
+                trimmed =
+                    String.trim model.agentDraft
+            in
+            if String.isEmpty trimmed || model.isAgentThinking then
+                ( model, Cmd.none )
+
+            else
+                let
+                    nextMessages : List AgentMessage
+                    nextMessages =
+                        model.agentMessages ++ [ { role = UserRole, content = trimmed } ]
+
+                    reqId : String
+                    reqId =
+                        "agent-" ++ String.fromInt model.nextReqId
+                in
+                ( { model
+                    | agentMessages = nextMessages
+                    , agentDraft = ""
+                    , isAgentThinking = True
+                    , nextReqId = model.nextReqId + 1
+                    , toast = Nothing
+                  }
+                , Ports.sendAgentChat reqId nextMessages
+                )
+
+        ClearAgentChat ->
+            ( { model
+                | agentMessages = []
+                , agentDraft = ""
+                , isAgentThinking = False
+              }
+            , Cmd.none
+            )
 
         OpenAppMenu repo ->
             ( { model
@@ -423,7 +522,11 @@ update msg model =
             )
 
         OpenSettings ->
-            ( { model | overlay = SettingsOverlay, tokenInput = "" }
+            ( { model
+                | overlay = SettingsOverlay
+                , tokenInput = ""
+                , openrouterKeyInput = ""
+              }
             , Ports.getSnapshot ("settings-" ++ String.fromInt model.nextReqId)
             )
 
@@ -471,6 +574,36 @@ update msg model =
                 , toast = Just { kind = InfoToast, message = "GitHub token removed." }
               }
             , Ports.setGithubToken ("token-clear-" ++ String.fromInt model.nextReqId) Nothing
+            )
+
+        OpenrouterKeyInputChanged value ->
+            ( { model | openrouterKeyInput = value }, Cmd.none )
+
+        SaveOpenrouterKeySubmitted ->
+            let
+                trimmed : String
+                trimmed =
+                    String.trim model.openrouterKeyInput
+            in
+            if String.isEmpty trimmed then
+                ( model, Cmd.none )
+
+            else
+                ( { model
+                    | openrouterKeyInput = ""
+                    , nextReqId = model.nextReqId + 1
+                    , toast = Just { kind = InfoToast, message = "OpenRouter API key saved." }
+                  }
+                , Ports.setOpenrouterApiKey ("openrouter-" ++ String.fromInt model.nextReqId) (Just trimmed)
+                )
+
+        ClearOpenrouterKeyClicked ->
+            ( { model
+                | openrouterKeyInput = ""
+                , nextReqId = model.nextReqId + 1
+                , toast = Just { kind = InfoToast, message = "OpenRouter API key removed." }
+              }
+            , Ports.setOpenrouterApiKey ("openrouter-clear-" ++ String.fromInt model.nextReqId) Nothing
             )
 
         LaunchAppClicked packageName ->
@@ -610,6 +743,10 @@ handleBackendEvent event model =
                 finishedCheck =
                     String.startsWith "check-" reqId || reqId == "init-check-updates"
 
+                finishedCatalogue : Bool
+                finishedCatalogue =
+                    String.startsWith "catalogue-" reqId
+
                 checkToast : Maybe Toast
                 checkToast =
                     if String.startsWith "check-" reqId then
@@ -636,6 +773,12 @@ handleBackendEvent event model =
 
                     else
                         updatedModel.isCheckingUpdates
+                , isLoadingCatalogue =
+                    if finishedCatalogue then
+                        False
+
+                    else
+                        updatedModel.isLoadingCatalogue
                 , toast = checkToast
               }
             , Cmd.none
@@ -671,9 +814,18 @@ handleBackendEvent event model =
                     else
                         updatedModel.dismissedOsUpdateTag
 
+                isAddOverlay : Bool
+                isAddOverlay =
+                    case updatedModel.overlay of
+                        AddRepoOverlay _ ->
+                            True
+
+                        _ ->
+                            False
+
                 nextOverlay : Overlay
                 nextOverlay =
-                    if (addedFromSheet && updatedModel.overlay == AddRepoOverlay) || (wasOsUpdate && updatedModel.overlay == OsUpdateOverlay) then
+                    if (addedFromSheet && isAddOverlay) || (wasOsUpdate && updatedModel.overlay == OsUpdateOverlay) then
                         NoOverlay
 
                     else
@@ -681,6 +833,7 @@ handleBackendEvent event model =
             in
             ( { updatedModel
                 | isAddingRepo = False
+                , installingRepo = Nothing
                 , isUpdatingOs = False
                 , dismissedOsUpdateTag = nextDismissedTag
                 , repoInput = clearedInput
@@ -696,6 +849,17 @@ handleBackendEvent event model =
             , Cmd.none
             )
 
+        AgentReplyReceived agentReply ->
+            ( { model
+                | isAgentThinking = False
+                , agentModel = Just agentReply.model
+                , agentMessages =
+                    model.agentMessages
+                        ++ [ { role = AssistantRole, content = agentReply.reply } ]
+              }
+            , Cmd.none
+            )
+
         AckReceived ->
             ( model, Cmd.none )
 
@@ -707,6 +871,12 @@ handleBackendEvent event model =
 
                     else
                         model.isAddingRepo
+                , installingRepo =
+                    if String.startsWith "add-" reqId then
+                        Nothing
+
+                    else
+                        model.installingRepo
                 , isUpdatingOs =
                     if String.startsWith "os-update-" reqId then
                         False
@@ -719,6 +889,18 @@ handleBackendEvent event model =
 
                     else
                         model.isCheckingUpdates
+                , isLoadingCatalogue =
+                    if String.startsWith "catalogue-" reqId then
+                        False
+
+                    else
+                        model.isLoadingCatalogue
+                , isAgentThinking =
+                    if String.startsWith "agent-" reqId then
+                        False
+
+                    else
+                        model.isAgentThinking
                 , activeDownloads = Dict.empty
                 , toast = Just { kind = ErrorToast, message = message }
               }
@@ -801,6 +983,8 @@ applySnapshot snapshot model =
         , deviceApps = snapshot.deviceApps
         , launcherStatus = snapshot.launcherStatus
         , hasGithubToken = snapshot.hasGithubToken
+        , hasOpenrouterKey = snapshot.hasOpenrouterKey
+        , catalogue = snapshot.catalogue
         , updatesAvailableCount = snapshot.updatesAvailableCount
         , osUpdate = snapshot.osUpdate
         , overlay = nextOverlay
@@ -855,24 +1039,46 @@ view model =
                     , themePreference = model.themePreference
                     , hasGithubToken = model.hasGithubToken
                     , tokenInput = model.tokenInput
+                    , hasOpenrouterKey = model.hasOpenrouterKey
+                    , openrouterKeyInput = model.openrouterKeyInput
                     , onSelectTheme = SelectThemePreference
                     , onTokenInputChanged = TokenInputChanged
                     , onSaveToken = SaveTokenSubmitted
                     , onClearToken = ClearTokenClicked
+                    , onOpenrouterKeyInputChanged = OpenrouterKeyInputChanged
+                    , onSaveOpenrouterKey = SaveOpenrouterKeySubmitted
+                    , onClearOpenrouterKey = ClearOpenrouterKeyClicked
                     , onOpenHomeSettings = OpenHomeSettings
                     , onOpenInstallPermissions = OpenInstallPermissions
                     , onClose = CloseOverlay
                     }
 
-            AddRepoOverlay ->
+            AddRepoOverlay addMode ->
                 AppMenuModal.viewAddRepoSheet
-                    { repoInput = model.repoInput
+                    { mode = addMode
+                    , catalogue = model.catalogue
+                    , isLoadingCatalogue = model.isLoadingCatalogue
+                    , trackedRepos = List.map .repo model.repoApps
+                    , hasOpenrouterKey = model.hasOpenrouterKey
+                    , agentMessages = model.agentMessages
+                    , agentDraft = model.agentDraft
+                    , isAgentThinking = model.isAgentThinking
+                    , agentModel = model.agentModel
+                    , repoInput = model.repoInput
                     , repoInputTouched = model.repoInputTouched
                     , isAddingRepo = model.isAddingRepo
+                    , installingRepo = model.installingRepo
                     , activeDownloads = model.activeDownloads
+                    , onSwitchAddMode = SwitchAddSheetMode
+                    , onInstallCatalogueApp = InstallCatalogueApp
+                    , onRefreshCatalogue = RefreshCatalogueClicked
+                    , onOpenSettings = OpenSettings
+                    , onAgentDraftChanged = AgentDraftChanged
+                    , onUseAgentPrompt = UseAgentPrompt
+                    , onSendAgentMessage = SendAgentMessage
+                    , onClearAgentChat = ClearAgentChat
                     , onRepoInputChanged = RepoInputChanged
                     , onAddRepoSubmitted = AddRepoSubmitted
-                    , onUseExampleRepo = UseExampleRepo
                     , onClose = CloseOverlay
                     }
 

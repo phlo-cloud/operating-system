@@ -1,5 +1,6 @@
 module DomainTest exposing (suite)
 
+import Domain.Catalogue as Catalogue
 import Domain.ChangeOrder as ChangeOrder exposing (ChangeOrder, OrderStage(..))
 import Domain.DeviceApp as DeviceApp
 import Domain.RepoApp as RepoApp
@@ -117,6 +118,20 @@ suite =
                     , ChangeOrder.hasAnyInFlight firstTick.orders
                     )
                         |> Expect.equal ( 1, 0, False )
+            ]
+        , describe "Catalogue helpers"
+            [ test "detects tracked repos case-insensitively" <|
+                \_ ->
+                    ( Catalogue.isTracked "phlo-cloud/learn-french" [ "Phlo-Cloud/Learn-French" ]
+                    , Catalogue.isTracked "phlo-cloud/commonplace" [ "phlo-cloud/learn-french" ]
+                    )
+                        |> Expect.equal ( True, False )
+            , test "serializes agent roles" <|
+                \_ ->
+                    ( Catalogue.roleToString Catalogue.UserRole
+                    , Catalogue.roleToString Catalogue.AssistantRole
+                    )
+                        |> Expect.equal ( "user", "assistant" )
             ]
         ]
 

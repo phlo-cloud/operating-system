@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+mod agent;
+mod catalogue;
 mod db;
 mod error;
 mod github;
@@ -11,6 +13,7 @@ mod store;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_phlo_launcher::PhloLauncherExt;
 
+use crate::agent::{AgentReply, ChatMessage};
 use crate::error::AppError;
 use crate::manager::{AppManager, InstallActionResult, OsSnapshot};
 
@@ -92,6 +95,28 @@ fn set_github_token(
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
+fn set_openrouter_api_key(
+    manager: State<'_, AppManager>,
+    api_key: Option<String>,
+) -> Result<OsSnapshot, AppError> {
+    manager.set_openrouter_api_key(api_key.as_deref())
+}
+
+#[tauri::command]
+async fn fetch_catalogue(manager: State<'_, AppManager>) -> Result<OsSnapshot, AppError> {
+    manager.fetch_catalogue().await
+}
+
+#[tauri::command]
+async fn agent_chat(
+    manager: State<'_, AppManager>,
+    messages: Vec<ChatMessage>,
+) -> Result<AgentReply, AppError> {
+    manager.agent_chat(&messages).await
+}
+
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
 fn launch_app(app: AppHandle, package_name: String) -> Result<(), AppError> {
     app.phlo_launcher().launch_app(&package_name)?;
     Ok(())
@@ -150,6 +175,9 @@ pub fn run() {
             check_all_updates,
             remove_repo_app,
             set_github_token,
+            set_openrouter_api_key,
+            fetch_catalogue,
+            agent_chat,
             launch_app,
             open_home_settings,
             open_install_permission_settings,

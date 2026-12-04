@@ -1,5 +1,6 @@
 module View.AppMenuModal exposing
     ( AddRepoConfig
+    , AddSheetMode(..)
     , AppPopoverConfig
     , PopoverMode(..)
     , viewAddRepoSheet
@@ -7,6 +8,7 @@ module View.AppMenuModal exposing
     )
 
 import Dict exposing (Dict)
+import Domain.Catalogue as Catalogue exposing (AgentMessage, AgentRole(..), CatalogueEntry)
 import Domain.ChangeOrder as ChangeOrder exposing (ChangeOrder)
 import Domain.RepoApp as RepoApp exposing (DownloadProgress, DownloadStage(..), RepoApp, RepoAppStatus(..))
 import Domain.RepoSlug as RepoSlug
@@ -19,6 +21,11 @@ import View.Icons as Icons
 type PopoverMode
     = QuickMenuMode
     | OrderComposerMode
+
+
+type AddSheetMode
+    = CatalogueMode
+    | AgentBuilderMode
 
 
 type alias AppPopoverConfig msg =
@@ -42,13 +49,30 @@ type alias AppPopoverConfig msg =
 
 
 type alias AddRepoConfig msg =
-    { repoInput : String
+    { mode : AddSheetMode
+    , catalogue : List CatalogueEntry
+    , isLoadingCatalogue : Bool
+    , trackedRepos : List String
+    , hasOpenrouterKey : Bool
+    , agentMessages : List AgentMessage
+    , agentDraft : String
+    , isAgentThinking : Bool
+    , agentModel : Maybe String
+    , repoInput : String
     , repoInputTouched : Bool
     , isAddingRepo : Bool
+    , installingRepo : Maybe String
     , activeDownloads : Dict String DownloadProgress
+    , onSwitchAddMode : AddSheetMode -> msg
+    , onInstallCatalogueApp : String -> msg
+    , onRefreshCatalogue : msg
+    , onOpenSettings : msg
+    , onAgentDraftChanged : String -> msg
+    , onUseAgentPrompt : String -> msg
+    , onSendAgentMessage : msg
+    , onClearAgentChat : msg
     , onRepoInputChanged : String -> msg
     , onAddRepoSubmitted : msg
-    , onUseExampleRepo : String -> msg
     , onClose : msg
     }
 
@@ -393,6 +417,27 @@ viewStepSegment filled =
 
 viewAddRepoSheet : AddRepoConfig msg -> Html msg
 viewAddRepoSheet cfg =
+    div [ Attr.class "modal-backdrop" ]
+        [ button
+            [ Attr.class "overlay-scrim"
+            , Attr.type_ "button"
+            , Attr.attribute "aria-label" "Close add app sheet"
+            , Events.onClick cfg.onClose
+            ]
+            []
+        , div [ Attr.class "modal-sheet modal-sheet-elevated add-app-sheet" ]
+            (case cfg.mode of
+                CatalogueMode ->
+                    viewCatalogueSheetBody cfg
+
+                AgentBuilderMode ->
+                    viewAgentBuilderBody cfg
+            )
+        ]
+
+
+viewCatalogueSheetBody : AddRepoConfig msg -> List (Html msg)
+viewCatalogueSheetBody cfg =
     let
         parsedInput : Result String RepoSlug.RepoSlug
         parsedInput =
@@ -409,94 +454,320 @@ viewAddRepoSheet cfg =
         activeNewDownload : Maybe DownloadProgress
         activeNewDownload =
             if cfg.isAddingRepo then
-                case parsedInput of
-                    Ok slug ->
-                        Dict.get (String.toLower (RepoSlug.toString slug)) cfg.activeDownloads
+                case cfg.installingRepo of
+                    Just repo ->
+                        Dict.get (String.toLower repo) cfg.activeDownloads
 
-                    Err _ ->
-                        Nothing
+                    Nothing ->
+                        case parsedInput of
+                            Ok slug ->
+                                Dict.get (String.toLower (RepoSlug.toString slug)) cfg.activeDownloads
+
+                            Err _ ->
+                                Nothing
 
             else
                 Nothing
     in
-    div [ Attr.class "modal-backdrop" ]
-        [ button
-            [ Attr.class "overlay-scrim"
+    [ div [ Attr.class "modal-header" ]
+        [ span [ Attr.class "modal-title" ] [ text "Add App" ]
+        , button
+            [ Attr.class "icon-btn"
             , Attr.type_ "button"
-            , Attr.attribute "aria-label" "Close add app sheet"
+            , Attr.attribute "aria-label" "Close"
             , Events.onClick cfg.onClose
             ]
-            []
-        , div [ Attr.class "modal-sheet modal-sheet-elevated" ]
-            [ div [ Attr.class "modal-header" ]
-                [ span [ Attr.class "modal-title" ] [ text "Add App from GitHub" ]
-                , button
-                    [ Attr.class "icon-btn"
-                    , Attr.type_ "button"
-                    , Attr.attribute "aria-label" "Close"
-                    , Events.onClick cfg.onClose
-                    ]
-                    [ Icons.close 18 ]
-                ]
-            , form
-                [ Attr.class "add-repo-form"
-                , Events.onSubmit cfg.onAddRepoSubmitted
-                ]
-                [ input
-                    [ Attr.class
-                        (if showValidationError then
-                            "repo-input repo-input-error"
+            [ Icons.close 18 ]
+        ]
+    , div [ Attr.class "add-app-sentiment" ]
+        [ text "Start from one of these, or make your own with the agent." ]
+    , button
+        [ Attr.class "ios-order-hero-btn agent-launch-btn"
+        , Attr.type_ "button"
+        , Events.onClick (cfg.onSwitchAddMode AgentBuilderMode)
+        ]
+        [ div [ Attr.class "ios-order-hero-icon" ] [ Icons.sparkle 18 ]
+        , div [ Attr.class "ios-order-hero-copy" ]
+            [ span [ Attr.class "ios-order-hero-title" ] [ text "Make your own with the agent" ]
+            , span [ Attr.class "ios-order-hero-sub" ]
+                [ text
+                    (if cfg.hasOpenrouterKey then
+                        "Design and spec a personal app via OpenRouter"
 
-                         else
-                            "repo-input"
-                        )
-                    , Attr.type_ "text"
-                    , Attr.placeholder "org/repo (e.g. phlo-cloud/learn-french)"
-                    , Attr.value cfg.repoInput
-                    , Attr.autocomplete False
-                    , Attr.attribute "autocapitalize" "none"
-                    , Attr.attribute "spellcheck" "false"
+                     else
+                        "Connect your OpenRouter API key in Settings to start"
+                    )
+                ]
+            ]
+        , span [ Attr.class "ios-order-hero-arrow" ] [ text "›" ]
+        ]
+    , div [ Attr.class "catalogue-section" ]
+        [ div [ Attr.class "catalogue-section-head" ]
+            [ span [ Attr.class "catalogue-section-label" ] [ text "PHLO CATALOGUE" ]
+            , button
+                [ Attr.class
+                    (if cfg.isLoadingCatalogue then
+                        "catalogue-refresh-btn spin"
+
+                     else
+                        "catalogue-refresh-btn"
+                    )
+                , Attr.type_ "button"
+                , Attr.attribute "aria-label" "Refresh catalogue"
+                , Attr.disabled cfg.isLoadingCatalogue
+                , Events.onClick cfg.onRefreshCatalogue
+                ]
+                [ Icons.refresh 14 ]
+            ]
+        , if List.isEmpty cfg.catalogue then
+            div [ Attr.class "catalogue-empty" ]
+                [ text
+                    (if cfg.isLoadingCatalogue then
+                        "Loading apps from Phlo Catalogue…"
+
+                     else
+                        "No catalogue apps loaded yet."
+                    )
+                ]
+
+          else
+            div [ Attr.class "catalogue-list" ]
+                (List.map (viewCatalogueCard cfg) cfg.catalogue)
+        ]
+    , case activeNewDownload of
+        Just progress ->
+            viewDownloadProgress progress
+
+        Nothing ->
+            text ""
+    , div [ Attr.class "catalogue-manual-section" ]
+        [ div [ Attr.class "catalogue-section-label" ] [ text "OR INSTALL FROM GITHUB" ]
+        , form
+            [ Attr.class "add-repo-form"
+            , Events.onSubmit cfg.onAddRepoSubmitted
+            ]
+            [ input
+                [ Attr.class
+                    (if showValidationError then
+                        "repo-input repo-input-error"
+
+                     else
+                        "repo-input"
+                    )
+                , Attr.type_ "text"
+                , Attr.placeholder "org/repo"
+                , Attr.value cfg.repoInput
+                , Attr.autocomplete False
+                , Attr.attribute "autocapitalize" "none"
+                , Attr.attribute "spellcheck" "false"
+                , Attr.disabled cfg.isAddingRepo
+                , Events.onInput cfg.onRepoInputChanged
+                ]
+                []
+            , button
+                [ Attr.class "btn btn-sm btn-primary"
+                , Attr.type_ "submit"
+                , Attr.disabled (not canSubmit)
+                ]
+                [ Icons.download 14
+                , text
+                    (if cfg.isAddingRepo then
+                        "Installing…"
+
+                     else
+                        "Install"
+                    )
+                ]
+            ]
+        , case ( showValidationError, parsedInput ) of
+            ( True, Err errMsg ) ->
+                div [ Attr.class "input-hint input-hint-error" ] [ text errMsg ]
+
+            _ ->
+                text ""
+        ]
+    ]
+
+
+viewCatalogueCard : AddRepoConfig msg -> CatalogueEntry -> Html msg
+viewCatalogueCard cfg entry =
+    let
+        alreadyTracked : Bool
+        alreadyTracked =
+            Catalogue.isTracked entry.github cfg.trackedRepos
+    in
+    div [ Attr.class "catalogue-card" ]
+        [ div [ Attr.class "catalogue-card-copy" ]
+            [ div [ Attr.class "catalogue-card-title" ] [ text entry.title ]
+            , div [ Attr.class "catalogue-card-desc" ] [ text entry.description ]
+            , div [ Attr.class "catalogue-card-repo" ] [ text entry.github ]
+            ]
+        , div [ Attr.class "catalogue-card-action" ]
+            [ if alreadyTracked then
+                span [ Attr.class "pill pill-ok" ]
+                    [ Icons.checkCircle 11
+                    , text "Added"
+                    ]
+
+              else
+                let
+                    isInstallingThis : Bool
+                    isInstallingThis =
+                        cfg.isAddingRepo
+                            && (Maybe.map String.toLower cfg.installingRepo == Just (String.toLower entry.github))
+                in
+                button
+                    [ Attr.class "btn btn-sm btn-primary"
+                    , Attr.type_ "button"
                     , Attr.disabled cfg.isAddingRepo
-                    , Events.onInput cfg.onRepoInputChanged
+                    , Events.onClick (cfg.onInstallCatalogueApp entry.github)
                     ]
-                    []
-                , button
-                    [ Attr.class "btn btn-primary"
-                    , Attr.type_ "submit"
-                    , Attr.disabled (not canSubmit)
-                    ]
-                    [ Icons.download 16
+                    [ Icons.download 13
                     , text
-                        (if cfg.isAddingRepo then
+                        (if isInstallingThis then
                             "Installing…"
 
                          else
                             "Install"
                         )
                     ]
-                ]
-            , case activeNewDownload of
-                Just progress ->
-                    viewDownloadProgress progress
-
-                Nothing ->
-                    case ( showValidationError, parsedInput ) of
-                        ( True, Err errMsg ) ->
-                            div [ Attr.class "input-hint input-hint-error" ] [ text errMsg ]
-
-                        _ ->
-                            div [ Attr.class "input-hint" ]
-                                [ text "Fetches the newest signed APK from GitHub Releases and pins the app to your Home Screen." ]
-            , div [ Attr.class "ios-suggestion-row" ]
-                [ button
-                    [ Attr.class "example-chip"
-                    , Attr.type_ "button"
-                    , Events.onClick (cfg.onUseExampleRepo "phlo-cloud/learn-french")
-                    ]
-                    [ text "phlo-cloud/learn-french" ]
-                ]
             ]
         ]
+
+
+viewAgentBuilderBody : AddRepoConfig msg -> List (Html msg)
+viewAgentBuilderBody cfg =
+    [ div [ Attr.class "modal-header" ]
+        [ button
+            [ Attr.class "ios-back-btn"
+            , Attr.type_ "button"
+            , Events.onClick (cfg.onSwitchAddMode CatalogueMode)
+            ]
+            [ Icons.chevronLeft 16
+            , span [] [ text "Catalogue" ]
+            ]
+        , span [ Attr.class "modal-title" ] [ text "Phlo Agent" ]
+        , div [ Attr.class "agent-header-actions" ]
+            [ if List.isEmpty cfg.agentMessages then
+                text ""
+
+              else
+                button
+                    [ Attr.class "ios-back-btn"
+                    , Attr.type_ "button"
+                    , Attr.disabled cfg.isAgentThinking
+                    , Events.onClick cfg.onClearAgentChat
+                    ]
+                    [ text "Clear" ]
+            , button
+                [ Attr.class "icon-btn"
+                , Attr.type_ "button"
+                , Attr.attribute "aria-label" "Close"
+                , Events.onClick cfg.onClose
+                ]
+                [ Icons.close 18 ]
+            ]
+        ]
+    , if not cfg.hasOpenrouterKey then
+        div [ Attr.class "agent-key-missing" ]
+            [ div [ Attr.class "ios-order-hero-icon" ] [ Icons.sparkle 18 ]
+            , div [ Attr.class "agent-key-missing-title" ] [ text "OpenRouter API key needed" ]
+            , div [ Attr.class "agent-key-missing-desc" ]
+                [ text "Add your OpenRouter API key in Settings to chat with the Phlo Agent and design your own apps." ]
+            , button
+                [ Attr.class "btn btn-primary"
+                , Attr.type_ "button"
+                , Events.onClick cfg.onOpenSettings
+                ]
+                [ Icons.settings 16
+                , text "Open Settings"
+                ]
+            ]
+
+      else
+        let
+            canSend : Bool
+            canSend =
+                not cfg.isAgentThinking
+                    && not (String.isEmpty (String.trim cfg.agentDraft))
+        in
+        div [ Attr.class "agent-chat-shell" ]
+            [ div [ Attr.class "agent-messages" ]
+                (if List.isEmpty cfg.agentMessages then
+                    let
+                        starterPrompts : List String
+                        starterPrompts =
+                            [ "Design a minimalist habit tracker"
+                            , "Build a daily reading & quotes log"
+                            , "Remix Français for learning Spanish"
+                            ]
+                    in
+                    [ div [ Attr.class "agent-bubble agent-bubble--assistant" ]
+                        [ text "What personal app should we make? Describe an idea — or pick a catalogue app to remix — and we'll shape it together." ]
+                    , div [ Attr.class "ios-suggestion-row" ]
+                        (List.map (viewSuggestionChip cfg.onUseAgentPrompt) starterPrompts)
+                    ]
+
+                 else
+                    List.map viewAgentBubble cfg.agentMessages
+                        ++ (if cfg.isAgentThinking then
+                                [ div [ Attr.class "agent-bubble agent-bubble--assistant agent-bubble--thinking" ]
+                                    [ span [ Attr.class "order-pulse-dot" ] []
+                                    , span [] [ text "Thinking…" ]
+                                    ]
+                                ]
+
+                            else
+                                []
+                           )
+                )
+            , form
+                [ Attr.class "agent-composer-form"
+                , Events.onSubmit cfg.onSendAgentMessage
+                ]
+                [ input
+                    [ Attr.class "repo-input"
+                    , Attr.type_ "text"
+                    , Attr.placeholder "Describe the app you want to make…"
+                    , Attr.value cfg.agentDraft
+                    , Attr.disabled cfg.isAgentThinking
+                    , Events.onInput cfg.onAgentDraftChanged
+                    ]
+                    []
+                , button
+                    [ Attr.class "btn btn-sm btn-primary"
+                    , Attr.type_ "submit"
+                    , Attr.disabled (not canSend)
+                    ]
+                    [ Icons.sparkle 14
+                    , text "Send"
+                    ]
+                ]
+            , case cfg.agentModel of
+                Just modelName ->
+                    div [ Attr.class "agent-model-footnote" ]
+                        [ text ("OpenRouter · " ++ modelName) ]
+
+                Nothing ->
+                    div [ Attr.class "agent-model-footnote" ]
+                        [ text "Powered by OpenRouter" ]
+            ]
+    ]
+
+
+viewAgentBubble : AgentMessage -> Html msg
+viewAgentBubble message =
+    div
+        [ Attr.class
+            (case message.role of
+                UserRole ->
+                    "agent-bubble agent-bubble--user"
+
+                AssistantRole ->
+                    "agent-bubble agent-bubble--assistant"
+            )
+        ]
+        [ text message.content ]
 
 
 viewDownloadProgress : DownloadProgress -> Html msg

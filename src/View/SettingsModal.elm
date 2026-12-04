@@ -17,10 +17,15 @@ type alias Config msg =
     , themePreference : ThemePreference
     , hasGithubToken : Bool
     , tokenInput : String
+    , hasOpenrouterKey : Bool
+    , openrouterKeyInput : String
     , onSelectTheme : ThemePreference -> msg
     , onTokenInputChanged : String -> msg
     , onSaveToken : msg
     , onClearToken : msg
+    , onOpenrouterKeyInputChanged : String -> msg
+    , onSaveOpenrouterKey : msg
+    , onClearOpenrouterKey : msg
     , onOpenHomeSettings : msg
     , onOpenInstallPermissions : msg
     , onClose : msg
@@ -47,6 +52,7 @@ view cfg =
                 , onOpenInstallPermissions = cfg.onOpenInstallPermissions
                 }
             , viewAppearanceSection cfg
+            , viewOpenrouterKeySection cfg
             , viewGithubTokenSection cfg
             ]
         ]
@@ -94,6 +100,53 @@ themeOption cfg option label =
         , Events.onClick (cfg.onSelectTheme option)
         ]
         [ text label ]
+
+
+viewOpenrouterKeySection : Config msg -> Html msg
+viewOpenrouterKeySection cfg =
+    div [ Attr.class "settings-group" ]
+        [ div []
+            [ div [ Attr.class "settings-title" ] [ text "OpenRouter API Key" ]
+            , div [ Attr.class "settings-desc" ]
+                [ text
+                    (if cfg.hasOpenrouterKey then
+                        "Your OpenRouter API key is saved and ready for the Phlo App Builder agent."
+
+                     else
+                        "Add an OpenRouter API key to make your own apps with the Phlo agent."
+                    )
+                ]
+            ]
+        , form
+            [ Attr.class "add-repo-form"
+            , Events.onSubmit cfg.onSaveOpenrouterKey
+            ]
+            [ input
+                [ Attr.class "repo-input"
+                , Attr.type_ "password"
+                , Attr.placeholder "sk-or-v1-..."
+                , Attr.value cfg.openrouterKeyInput
+                , Events.onInput cfg.onOpenrouterKeyInputChanged
+                ]
+                []
+            , button
+                [ Attr.class "btn btn-sm btn-primary"
+                , Attr.type_ "submit"
+                , Attr.disabled (String.isEmpty (String.trim cfg.openrouterKeyInput))
+                ]
+                [ text "Save" ]
+            ]
+        , if cfg.hasOpenrouterKey then
+            button
+                [ Attr.class "btn btn-sm btn-danger"
+                , Attr.type_ "button"
+                , Events.onClick cfg.onClearOpenrouterKey
+                ]
+                [ text "Remove Saved Key" ]
+
+          else
+            text ""
+        ]
 
 
 viewGithubTokenSection : Config msg -> Html msg

@@ -5,12 +5,15 @@ use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
 use tauri_plugin_phlo_launcher::{InstalledApp, LauncherStatus};
 
+use crate::catalogue::CatalogueEntry;
 use crate::error::AppError;
 use crate::github::ReleaseInfo;
 use crate::schema::{device_apps_cache, os_settings, repo_apps};
 use crate::store::{PendingInstall, RegistryState, TrackedRepoApp, load_state};
 
 const SETTING_GITHUB_TOKEN: &str = "github_token";
+const SETTING_OPENROUTER_API_KEY: &str = "openrouter_api_key";
+const SETTING_CATALOGUE_CACHE: &str = "catalogue_cache_json";
 const SETTING_OS_LATEST_RELEASE: &str = "os_latest_release_json";
 const SETTING_OS_CURRENT_VERSION: &str = "os_current_version";
 const SETTING_LAUNCHER_STATUS: &str = "launcher_status_json";
@@ -236,6 +239,35 @@ impl Database {
             Some(clean) => self.set_setting(SETTING_GITHUB_TOKEN, clean),
             None => self.delete_setting(SETTING_GITHUB_TOKEN),
         }
+    }
+
+    pub(crate) fn openrouter_api_key(&mut self) -> Result<Option<String>, AppError> {
+        Ok(self
+            .get_setting(SETTING_OPENROUTER_API_KEY)?
+            .map(|k| k.trim().to_owned())
+            .filter(|k| !k.is_empty()))
+    }
+
+    pub(crate) fn set_openrouter_api_key(&mut self, key: Option<&str>) -> Result<(), AppError> {
+        match key.map(str::trim).filter(|k| !k.is_empty()) {
+            Some(clean) => self.set_setting(SETTING_OPENROUTER_API_KEY, clean),
+            None => self.delete_setting(SETTING_OPENROUTER_API_KEY),
+        }
+    }
+
+    pub(crate) fn cached_catalogue(&mut self) -> Result<Vec<CatalogueEntry>, AppError> {
+        let Some(raw) = self.get_setting(SETTING_CATALOGUE_CACHE)? else {
+            return Ok(Vec::new());
+        };
+        Ok(serde_json::from_str(&raw).unwrap_or_default())
+    }
+
+    pub(crate) fn set_cached_catalogue(
+        &mut self,
+        entries: &[CatalogueEntry],
+    ) -> Result<(), AppError> {
+        let json = serde_json::to_string(entries)?;
+        self.set_setting(SETTING_CATALOGUE_CACHE, &json)
     }
 
     pub(crate) fn os_latest_release(&mut self) -> Result<Option<ReleaseInfo>, AppError> {
@@ -468,6 +500,25 @@ mod tests {
                 assert!(tok.is_ok());
                 if let Ok(t) = tok {
                     assert_eq!(t.as_deref(), Some("ghp_test"));
+                }
+
+                assert!(db.set_openrouter_api_key(Some("sk-or-v1-test")).is_ok());
+                let key = db.openrouter_api_key();
+                assert!(key.is_ok());
+                if let Ok(k) = key {
+                    assert_eq!(k.as_deref(), Some("sk-or-v1-test"));
+                }
+
+                let sample_cat = vec![crate::catalogue::CatalogueEntry {
+                    title: String::from("Français"),
+                    description: String::from("Learn French"),
+                    github: String::from("phlo-cloud/learn-french"),
+                }];
+                assert!(db.set_cached_catalogue(&sample_cat).is_ok());
+                let loaded_cat = db.cached_catalogue();
+                assert!(loaded_cat.is_ok());
+                if let Ok(cat) = loaded_cat {
+                    assert_eq!(cat, sample_cat);
                 }
             }
         }
